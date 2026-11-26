@@ -1,0 +1,20 @@
+{% extends "_base.html" %}
+{% block body %}
+<div class="wrap">
+  <div class="brand">🌧️ MausamCover</div>
+  <span class="demo">Hackathon demo · not real insurance · test payments only</span>
+  <h1>Rain cover for your festive-week stall</h1>
+  <p class="muted">One heavy downpour on a Diwali evening can wipe out a stall's best week. Get a quote in 10 seconds.</p>
+  <form class="card" method="post" action="/quote">
+    <label for="mela">Which mela is your stall at?</label>
+    <select id="mela" name="mela">
+      {% for key, m in melas.items() %}<option value="{{ key }}">{{ m.name }}</option>{% endfor %}
+    </select>
+    <label for="sales">How much do you sell on a good festive evening? (₹)</label>
+    <input id="sales" name="daily_sales" type="number" inputmode="numeric" min="500" max="500000" value="8000" required>
+    <button class="btn" type="submit">Show my quote</button>
+  </form>
+  <p class="small muted" style="margin-top:20px">Prefer chat? Send a voice note in Kannada, Hindi or English to
+    <a href="https://t.me/mausamcover_bot">@mausamcover_bot</a> on Telegram.</p>
+</div>
+{% endblock %}

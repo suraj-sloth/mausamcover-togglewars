@@ -1,0 +1,19 @@
+{% extends "_base.html" %}
+{% block title %}Your quote · MausamCover{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="brand">🌧️ MausamCover</div>
+  <span class="demo">Hackathon demo · not real insurance · test payments only</span>
+  {# Both experiment arms share this exact layout. Only `copy` (title + lines) differs. #}
+  <div class="card">
+    <h1>{{ copy.title }}</h1>
+    <div class="copy">{% for line in copy.lines %}<p>{{ line }}</p>{% endfor %}</div>
+    {% if clarify %}<p class="note">{{ clarify }}</p>{% endif %}
+    <form method="post" action="/accept/{{ pid }}"><button class="btn" type="submit">{{ copy.cta }}</button></form>
+    {% if not clarify %}
+    <form method="post" action="/ask/{{ pid }}"><button class="link" type="submit">What does this mean?</button></form>
+    {% endif %}
+  </div>
+  <p class="small muted" style="margin-top:16px">Quote {{ pid }} · <a href="/">start over</a></p>
+</div>
+{% endblock %}

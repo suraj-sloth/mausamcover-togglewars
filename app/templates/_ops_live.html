@@ -1,0 +1,76 @@
+<div class="grid">
+  <section class="card wide">
+    <h2>Experiment · quote_style · does a bad-evening story sell more cover than policy terms?</h2>
+    <div class="arms">
+      {% for arm, label in [('control', 'control · policy terms'), ('story', 'story · bad-evening story')] %}
+      {% set t = tally[arm] %}
+      <div class="arm">
+        <div class="muted small">{{ label }}</div>
+        <div class="rate">{{ '%.1f%%' % (t.accept_rate * 100) if t.accept_rate is not none else '–' }}</div>
+        <div class="small">accepted cover · {{ t.accepted }} of {{ t.shown }} shown</div>
+        <div class="small muted" style="margin-top:6px">
+          paid {{ '%.1f%%' % (t.paid_rate * 100) if t.paid_rate is not none else '–' }} ·
+          asked "what does this mean?" {{ '%.1f%%' % (t.ask_rate * 100) if t.ask_rate is not none else '–' }}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="small muted" style="margin:10px 0 0">
+      Local mirror, one row per person (first version they saw).
+      {% if include_sim %}Includes simulated traffic · <a href="/ops?sim=0">real traffic only</a>
+      {% else %}Real traffic only · <a href="/ops?sim=1">include simulated</a>{% endif %}
+      {% if experiment_url %} · <b><a href="{{ experiment_url }}" target="_blank">Flagsmith results (win probability) →</a></b>{% endif %}
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>Flags for this console's identity</h2>
+    <table>
+      <tr><td>quote_style</td><td>{{ flags_console.style }} {% if flags_console.in_experiment %}<span class="ok">(in experiment)</span>{% endif %}</td></tr>
+      {% for k, v in flags_console.enabled.items() %}<tr><td>{{ k }}</td><td>{{ 'on' if v else 'off' }}</td></tr>{% endfor %}
+      {% for k, v in flags_console.cfg.items() %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}
+      <tr><td class="muted">source</td><td class="muted">{{ flags_console.source }}</td></tr>
+    </table>
+    <h2 style="margin-top:16px">Integrations</h2>
+    <table>{% for name, on in integrations.items() %}
+      <tr><td>{{ name }}</td><td class="{{ 'ok' if on else 'warn' }}">{{ 'connected' if on else 'not configured' }}</td></tr>{% endfor %}
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Chat (Telegram, live)</h2>
+    <div style="display:flex;flex-direction:column;gap:6px;max-height:420px;overflow:auto">
+    {% for e in events|reverse if e.kind in ('chat.in', 'whatsapp.out', 'sarvam.stt') %}
+      {% if e.kind == 'chat.in' %}
+        <div class="bubble" style="align-self:flex-start;border:1px solid var(--line)">{{ '🎤 voice note' if e.detail.media else e.detail.body }}</div>
+      {% elif e.kind == 'sarvam.stt' %}
+        <div class="small muted">Sarvam heard ({{ e.detail.language }}): “{{ e.detail.text }}”</div>
+      {% elif e.detail.body %}
+        <div class="bubble" style="align-self:flex-end;background:var(--soft)">{{ e.detail.body }}</div>
+      {% endif %}
+    {% else %}<div class="muted small">Message <a href="https://t.me/mausamcover_bot">@mausamcover_bot</a> to see the chat here.</div>{% endfor %}
+    </div>
+  </section>
+
+  <section class="card wide">
+    <h2>Real quotes (web + Telegram)</h2>
+    <table>
+      <tr><th>Quote</th><th>Channel</th><th>Version</th><th class="num">Sales/day</th><th class="num">Premium</th><th>Status</th><th></th></tr>
+      {% for p in policies %}
+      <tr>
+        <td>{{ p.id }}</td><td>{{ p.channel }}</td>
+        <td>{{ p.style }}{% if not p.in_experiment %} <span class="muted small">(not enrolled)</span>{% endif %}</td>
+        <td class="num">{{ inr(p.quote.daily_sales) }}</td><td class="num">{{ inr(p.quote.total_premium) }}</td>
+        <td>{{ p.status }}</td>
+        <td>
+          {% if p.status in ('quoted', 'accepted') %}
+            <form class="inline" method="post" action="/ops/activate/{{ p.id }}"><button class="sm">mark paid</button></form>
+          {% elif p.status == 'active' %}
+            {% for k, s in scenarios.items() %}<form class="inline" method="post" action="/ops/scenario/{{ p.id }}/{{ k }}"><button class="sm" title="{{ s.label }}">{{ k }}: {{ s.label }}</button></form> {% endfor %}
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}<tr><td colspan="7" class="muted">No real quotes yet.</td></tr>{% endfor %}
+    </table>
+  </section>
+</div>

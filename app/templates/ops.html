@@ -1,0 +1,33 @@
+{% extends "_base.html" %}
+{% block title %}Ops · MausamCover{% endblock %}
+{% block head %}
+<script src="https://unpkg.com/htmx.org@2.0.4"></script>
+<style>
+  .wrap { max-width:1200px }
+  .grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)) }
+  .card { margin-top:0 } .wide { grid-column:1/-1 }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 10px }
+  table { width:100%; border-collapse:collapse; font-size:14px }
+  td, th { text-align:left; padding:6px; border-bottom:1px solid var(--line); vertical-align:top }
+  th { color:var(--muted); font-weight:500 } .num { text-align:right; font-variant-numeric:tabular-nums }
+  .arms { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+  .arm { border:1px solid var(--line); border-radius:12px; padding:14px }
+  .rate { font-size:34px; font-weight:800; font-variant-numeric:tabular-nums }
+  .ok { color:var(--ok) } .warn { color:var(--warn) }
+  button.sm { font:inherit; font-size:13px; padding:4px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); cursor:pointer }
+  form.inline { display:inline }
+  .bubble { max-width:75%; padding:6px 10px; border-radius:10px; white-space:pre-wrap; font-size:14px }
+</style>
+{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div style="display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:16px">
+    <div class="brand">🌧️ MausamCover · ops</div>
+    <span class="demo">Simulation: no real insurance or money</span>
+    <a href="/" style="margin-left:auto">public quote page →</a>
+  </div>
+  <div hx-get="/ops/live?sim={{ '1' if include_sim else '0' }}" hx-trigger="every 3s" hx-swap="innerHTML">
+    {% include "_ops_live.html" %}
+  </div>
+</div>
+{% endblock %}

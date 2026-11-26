@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}MausamCover{% endblock %}</title>
+<style>
+  :root { --bg:#fbf7f0; --fg:#1f1a14; --muted:#6d6458; --line:#e8dfd2; --card:#fff;
+          --accent:#c2410c; --accent-fg:#fff; --ok:#15803d; --warn:#b45309; --soft:#fff4e6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#15120f; --fg:#efe9e1; --muted:#a89f93; --line:#2e2923; --card:#1d1915;
+            --accent:#f97316; --accent-fg:#1a0d03; --soft:#2a1d10; } }
+  * { box-sizing:border-box }
+  body { margin:0; font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg) }
+  .wrap { max-width:520px; margin:0 auto; padding:24px 16px 48px }
+  .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:18px; margin-bottom:4px }
+  .demo { font-size:12px; color:var(--warn); border:1px solid var(--line); border-radius:999px; padding:2px 10px; display:inline-block }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-top:16px }
+  h1 { font-size:24px; line-height:1.25; margin:12px 0 8px }
+  label { display:block; font-size:14px; color:var(--muted); margin:14px 0 6px }
+  input, select { width:100%; font:inherit; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--fg) }
+  .btn { display:block; width:100%; font:inherit; font-weight:700; padding:14px; border-radius:12px; border:0;
+         background:var(--accent); color:var(--accent-fg); cursor:pointer; margin-top:18px; text-align:center; text-decoration:none }
+  .link { background:none; border:0; color:var(--muted); font:inherit; text-decoration:underline; cursor:pointer; padding:8px 0; width:100% }
+  .muted { color:var(--muted) } .small { font-size:13px }
+  .copy p { margin:0 0 12px }
+  .note { background:var(--soft); border-radius:10px; padding:12px 14px; font-size:15px }
+  a { color:var(--accent) }
+</style>
+{% block head %}{% endblock %}
+</head>
+<body>{% block body %}{% endblock %}</body>
+</html>

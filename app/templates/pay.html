@@ -1,0 +1,20 @@
+{% extends "_base.html" %}
+{% block title %}Test payment · MausamCover{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="brand">🌧️ MausamCover</div>
+  <span class="demo">TEST PAYMENT · hackathon simulation · no real money moves</span>
+  {% if p %}
+  <div class="card">
+    <h1>{{ p.quote.mela_name }}</h1>
+    <p class="muted">Quote {{ p.id }} · {{ p.quote.covered_days }} festive evenings</p>
+    <div style="font-size:36px;font-weight:800">{{ inr(p.quote.total_premium) }}</div>
+    {% if p.status in ('quoted', 'accepted') %}
+      <form method="post" action="/pay/{{ p.id }}"><button class="btn">Pay with UPI (test)</button></form>
+    {% else %}
+      <p class="note"><b>Paid (test). Your cover is {{ p.status }}.</b> We'll watch the rain at your mela every evening, 4 to 10 PM.</p>
+    {% endif %}
+  </div>
+  {% else %}<p>Quote not found.</p>{% endif %}
+</div>
+{% endblock %}
