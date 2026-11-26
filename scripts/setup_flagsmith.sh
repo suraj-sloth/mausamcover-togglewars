@@ -18,7 +18,7 @@ create)
     --description "A/B: how the quote is told. control=policy terms, story=bad-evening story" || true
   flagsmith feature variant add quote_style --value story --key story --weight 0 || true
   FLAG_ID=$(flagsmith feature get quote_style --json | jq -r '.id')
-  VAR_ID=$(flagsmith feature get quote_style --json | jq -r '.multivariate_options[] | select(.key=="story") | .id')
+  VAR_ID=$(flagsmith feature get quote_style --json | jq -r '.variants[] | select(.key=="story") | .id')
 
   # 2. Supporting flags (rollout, kill switches, live pricing config)
   flagsmith feature create basis_gap_cover --description "Layer 2 cover, pilot-mela segment" || true
