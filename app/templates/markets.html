@@ -5,9 +5,11 @@
 <div class="wrap wide">
   <div class="topnav">
     <div class="brand">🌧️ MausamCover <span class="muted" style="font-weight:500">· Rain markets</span></div>
-    <div><a href="/portfolio">Portfolio</a>{% if acct %} <span class="bal">· {{ '{:,.0f}'.format(acct.credits) }} credits</span>{% endif %}</div>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><a href="/portfolio">Portfolio</a>{% if acct %} <span class="bal">{{ '{:,.0f}'.format(acct.credits) }} credits</span>{% endif %}
+      {% include "_tg_login.html" %}</div>
   </div>
-  <p class="playmoney"><b>Play money on a testnet.</b> Everyone gets 1,000 free credits. They have no value, can't be
+  {% if err %}<p class="note" role="alert">{{ err }}</p>{% endif %}
+  <p class="playmoney"><b>Play money on a testnet.</b> Log in with Telegram to get 1,000 free credits, one account per person. They have no value, can't be
     bought or withdrawn, and this is not betting or investing. Every trade is a real {{ chain.name }} transaction you can check.</p>
 
   <div class="card">

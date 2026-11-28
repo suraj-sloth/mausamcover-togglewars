@@ -108,6 +108,17 @@ def send(fn) -> tuple[dict, str]:
     return receipt, receipt["transactionHash"].to_0x_hex()
 
 
+def gas_ok() -> bool:
+    """Is there enough testnet gas in the operator wallet to keep relaying trades? (cached 60 s)"""
+    def load():
+        w3, acct, _ = _chain()
+        return w3.eth.get_balance(acct.address) / 1e18 >= config.MARKET_MIN_GAS
+    try:
+        return _cached("gas", 60, load)
+    except Exception:
+        return True  # RPC hiccup: let the trade try; send() reports real failures
+
+
 # ---------------------------------------------------------------- reads
 
 

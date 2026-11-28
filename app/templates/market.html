@@ -14,12 +14,14 @@
   .est b { color:var(--fg) }
   .grid2 { display:grid; grid-template-columns:1.4fr 1fr; gap:16px } @media (max-width:640px) { .grid2 { grid-template-columns:1fr } }
   .ok { color:var(--ok) }
+  .tglogin { min-height:40px }
 </style>{% endblock %}
 {% block body %}
 <div class="wrap wide">
   <div class="topnav">
     <a href="/markets">← All rain markets</a>
-    <div><a href="/portfolio">Portfolio</a>{% if acct %} <span class="bal">· {{ '{:,.2f}'.format(acct.credits) }} credits</span>{% endif %}</div>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><a href="/portfolio">Portfolio</a>{% if acct %} <span class="bal">{{ '{:,.2f}'.format(acct.credits) }} credits</span>{% endif %}
+      {% if tg %}{% include "_tg_login.html" %}{% endif %}</div>
   </div>
   <h1 style="margin-top:16px">{{ m.question }}</h1>
   <div style="display:flex;gap:16px;align-items:baseline;flex-wrap:wrap">
@@ -48,7 +50,14 @@
     </div>
 
     <div class="card">
-      {% if m.open %}
+      {% if m.open and not tg %}
+      <p style="margin:0 0 10px;font-weight:650">Log in to trade</p>
+      <p class="small muted" style="margin:0 0 12px">Sign in with Telegram to get 1,000 free play credits. One account per
+        person; we only see your Telegram name and id.</p>
+      {% set tg_size = 'large' %}{% include "_tg_login.html" %}
+      {% elif m.open and not gas_ok %}
+      <p class="note" style="margin:0">Trading is paused: the testnet gas wallet needs a top-up. Back soon.</p>
+      {% elif m.open %}
       <form method="post" action="/markets/{{ m.id }}/trade" id="tf">
         <input type="hidden" name="action" value="buy">
         <div class="side">
@@ -92,7 +101,7 @@
     MausamCover's server for you (no wallet needed), and the <a href="{{ contract_url }}" target="_blank" rel="noopener">contract</a>
     enforces every balance, price and payout.</p>
 </div>
-{% if m.open %}
+{% if m.open and tg and gas_ok %}
 <script>
   const f = document.getElementById('tf'), amt = document.getElementById('amt'), est = document.getElementById('est'),
         go = document.getElementById('go');

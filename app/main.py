@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import channels, config, db, engine, flags, guard, market, quotes, sarvam
+from . import channels, config, db, engine, flags, guard, market, quotes, sarvam, tglogin
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines include Telegram URLs, which carry the bot token
@@ -469,10 +469,48 @@ def markets_on() -> bool:
     return market.enabled() and flags.env_enabled("prediction_market")
 
 
-def _market_visitor(request: Request) -> str:
+def _market_gate():
     if not markets_on():
         raise HTTPException(404, "Rain markets are switched off right now.")
-    return identity_for("web", request.cookies.get(COOKIE) or "")
+
+
+def tg_user(request: Request) -> dict | None:
+    """The logged-in Telegram user (signed cookie), or None."""
+    return tglogin.read_cookie(request.cookies.get(tglogin.COOKIE))
+
+
+def _trader(request: Request) -> tuple[dict | None, str | None]:
+    """(telegram user, market identity). The identity is the same one the bot uses for that person."""
+    _market_gate()
+    u = tg_user(request)
+    return u, (identity_for("telegram", f"telegram:{u['id']}") if u else None)
+
+
+def _login_ctx(request: Request, next_path: str) -> dict:
+    return {"tg": tg_user(request), "tg_bot": config.TELEGRAM_BOT_USERNAME,
+            "tg_auth_url": f"{config.PUBLIC_BASE_URL}/auth/telegram?next={next_path}"}
+
+
+@app.get("/auth/telegram")
+def auth_telegram(request: Request):
+    guard.limit_ip(request, "login", 20, 600)
+    user = tglogin.verify(dict(request.query_params))
+    nxt = request.query_params.get("next", "/markets")
+    nxt = nxt if nxt.startswith("/") and not nxt.startswith("//") else "/markets"
+    if not user:
+        return RedirectResponse("/markets?err=Telegram+login+failed,+please+try+again", status_code=303)
+    resp = RedirectResponse(nxt, status_code=303)
+    resp.set_cookie(tglogin.COOKIE, tglogin.make_cookie(user), max_age=tglogin.MAX_AGE, httponly=True,
+                    secure=config.PUBLIC_BASE_URL.startswith("https"), samesite="lax")
+    db.log_event(None, "market.login", {"user": identity_for("telegram", f"telegram:{user['id']}")})
+    return resp
+
+
+@app.get("/auth/logout")
+def auth_logout():
+    resp = RedirectResponse("/markets", status_code=303)
+    resp.delete_cookie(tglogin.COOKIE)
+    return resp
 
 
 def _chart(points: list[tuple[float, float]], w: int = 640, h: int = 200) -> dict:
@@ -487,41 +525,35 @@ def _chart(points: list[tuple[float, float]], w: int = 640, h: int = 200) -> dic
     return {"line": d, "area": d + f" L{w},{h} L0,{h} Z", "w": w, "h": h, "last_y": xy[-1][1]}
 
 
-def _with_cookie(request: Request, resp):
-    if not request.cookies.get(COOKIE):
-        resp.set_cookie(COOKIE, uuid.uuid4().hex, max_age=60 * 60 * 24 * 30, samesite="lax")
-    return resp
-
-
 @app.get("/markets", response_class=HTMLResponse)
 def markets_page(request: Request):
-    who = _market_visitor(request)
+    _, who = _trader(request)
     ms = market.markets()
     for m in ms:
         m["chart"] = _chart(market.history(m["id"]), 160, 40)
-    return _with_cookie(request, templates.TemplateResponse(request, "markets.html", {
-        "markets": ms, "acct": market.account(who) if request.cookies.get(COOKIE) else None,
-        "contract_url": market.contract_url()}))
+    return templates.TemplateResponse(request, "markets.html", {
+        "markets": ms, "acct": market.account(who) if who else None, "contract_url": market.contract_url(),
+        "err": request.query_params.get("err"), **_login_ctx(request, "/markets")})
 
 
 @app.get("/markets/{mid}", response_class=HTMLResponse)
 def market_page(mid: int, request: Request):
-    who = _market_visitor(request)
+    _, who = _trader(request)
     m = market.market(mid)
     if not m:
         raise HTTPException(404)
-    acct = market.account(who) if request.cookies.get(COOKIE) else None
+    acct = market.account(who) if who else None
     recent = [{**t, "url": market.tx_url(t["tx"])} for t in db.trades(market_id=mid)[-12:]][::-1]
-    return _with_cookie(request, templates.TemplateResponse(request, "market.html", {
+    return templates.TemplateResponse(request, "market.html", {
         "m": m, "chart": _chart(market.history(mid)), "acct": acct, "pos": (acct or {}).get("positions", {}).get(mid),
         "recent": recent, "ok": request.query_params.get("ok"), "err": request.query_params.get("err"),
         "side": request.query_params.get("side", "yes"), "contract_url": market.contract_url(),
-        "tx_url": market.tx_url}))
+        "tx_url": market.tx_url, "gas_ok": market.gas_ok(), **_login_ctx(request, f"/markets/{mid}")})
 
 
 @app.get("/markets/{mid}/quote")
 def market_quote(mid: int, request: Request, side: str = "yes", credits: float = 0, action: str = "buy"):
-    _market_visitor(request)
+    _market_gate()
     guard.limit_ip(request, "mquote", 120, 600)
     m = market.market(mid)
     if not m or not m["open"] or credits <= 0:
@@ -536,10 +568,15 @@ def market_quote(mid: int, request: Request, side: str = "yes", credits: float =
 @app.post("/markets/{mid}/trade")
 def market_trade(mid: int, request: Request, side: str = Form("yes"), action: str = Form("buy"),
                  amount: float = Form(0)):
-    who = _market_visitor(request)
-    if not request.cookies.get(COOKIE):
-        raise HTTPException(400, "Open the market page first.")
+    _, who = _trader(request)
+    if not who:
+        return RedirectResponse(f"/markets/{mid}?err=Log+in+with+Telegram+to+trade", status_code=303)
     guard.limit_ip(request, "mtrade", 30, 600)
+    if not market.gas_ok():
+        return RedirectResponse(f"/markets/{mid}?err=Trading+is+paused:+the+testnet+gas+wallet+needs+a+top-up",
+                                status_code=303)
+    if not guard.allow(f"mtrade:{who}", config.MARKET_TRADES_PER_USER_DAY, 86400):
+        return RedirectResponse(f"/markets/{mid}?err=Daily+trade+limit+reached+for+your+account", status_code=303)
     if not guard.allow("mtrade:all", config.MARKET_TRADES_PER_DAY, 86400):
         return RedirectResponse(f"/markets/{mid}?err=Trading+is+paused+for+today+(gas+budget)", status_code=303)
     yes = side == "yes"
@@ -566,8 +603,8 @@ def market_trade(mid: int, request: Request, side: str = Form("yes"), action: st
 
 @app.get("/portfolio", response_class=HTMLResponse)
 def portfolio_page(request: Request):
-    who = _market_visitor(request)
-    acct = market.account(who) if request.cookies.get(COOKIE) else {"credits": 1000.0, "positions": {}, "granted": False}
+    _, who = _trader(request)
+    acct = market.account(who) if who else {"credits": 1000.0, "positions": {}, "granted": False}
     rows = []
     for mid, p in acct["positions"].items():
         m = market.market(mid)
@@ -576,14 +613,17 @@ def portfolio_page(request: Request):
         value = p["yes"] * (1.0 if m["outcome"] == "yes" else 0.0 if m["outcome"] == "no" else m["yes_price"]) + \
             p["no"] * (1.0 if m["outcome"] == "no" else 0.0 if m["outcome"] == "yes" else 1 - m["yes_price"])
         rows.append({"m": m, "p": p, "value": value})
-    mine = [{**t, "url": market.tx_url(t["tx"])} for t in db.trades(identity=who)][::-1]
-    return _with_cookie(request, templates.TemplateResponse(request, "portfolio.html", {
-        "acct": acct, "rows": rows, "trades": mine, "collected": request.query_params.get("collected")}))
+    mine = [{**t, "url": market.tx_url(t["tx"])} for t in db.trades(identity=who)][::-1] if who else []
+    return templates.TemplateResponse(request, "portfolio.html", {
+        "acct": acct, "rows": rows, "trades": mine, "collected": request.query_params.get("collected"),
+        **_login_ctx(request, "/portfolio")})
 
 
 @app.post("/portfolio/collect")
 def portfolio_collect(request: Request):
-    who = _market_visitor(request)
+    _, who = _trader(request)
+    if not who:
+        return RedirectResponse("/portfolio", status_code=303)
     guard.limit_ip(request, "mtrade", 30, 600)
     done = market.redeem_all(who)
     return RedirectResponse(f"/portfolio?collected={sum(d['payout'] for d in done):.2f}", status_code=303)

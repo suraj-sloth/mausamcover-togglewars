@@ -32,6 +32,7 @@ TWILIO_AUTH = (TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET) if TWILIO_API_KEY_SID 
 
 # Telegram bot (demo channel with two-way replies)
 TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")
+TELEGRAM_BOT_USERNAME = env("TELEGRAM_BOT_USERNAME", "mausamcover_bot")  # for the "Log in with Telegram" button
 
 # Razorpay (TEST MODE ONLY)
 RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID")
@@ -54,7 +55,9 @@ CHAIN_EXPLORER = env("CHAIN_EXPLORER", _net["explorer"]).rstrip("/")
 CHAIN_NAME = env("CHAIN_NAME", _net["name"])                # shown on the pages
 CHAIN_EXPLORER_NAME = env("CHAIN_EXPLORER_NAME", _net["explorer_name"])
 CHAIN_GAS = _net["gas"]
-MARKET_TRADES_PER_DAY = int(env("MARKET_TRADES_PER_DAY", "3000"))  # gas budget guard
+MARKET_TRADES_PER_DAY = int(env("MARKET_TRADES_PER_DAY", "300"))  # gas budget guard, all accounts
+MARKET_TRADES_PER_USER_DAY = int(env("MARKET_TRADES_PER_USER_DAY", "20"))
+MARKET_MIN_GAS = float(env("MARKET_MIN_GAS", "0.00001"))  # pause trading below this operator balance (ETH/HYPE)
 
 # Abuse protection
 OPS_PASSWORD = env("OPS_PASSWORD")                       # /ops login: user "ops", this password
