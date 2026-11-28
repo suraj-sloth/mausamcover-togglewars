@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import channels, config, db, engine, flags, guard, quotes, sarvam
+from . import channels, config, db, engine, flags, guard, market, quotes, sarvam
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines include Telegram URLs, which carry the bot token
@@ -46,6 +46,8 @@ config.MEDIA_DIR.mkdir(exist_ok=True)
 app.mount("/media", StaticFiles(directory=config.MEDIA_DIR), name="media")
 templates = Jinja2Templates(directory=str(config.ROOT / "app" / "templates"))
 templates.env.globals["inr"] = quotes.inr
+templates.env.filters["ist"] = lambda ts: time.strftime(
+    "%a %-d %b, %-I:%M %p IST", time.gmtime(int(ts) + 19800))
 db.init()
 
 COOKIE = "mc_id"
@@ -126,7 +128,8 @@ def stored_quote(p: dict) -> engine.Quote:
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
-    resp = templates.TemplateResponse(request, "home.html", {"businesses": engine.BUSINESSES})
+    resp = templates.TemplateResponse(request, "home.html", {"businesses": engine.BUSINESSES,
+                                                              "markets_on": markets_on()})
     if not request.cookies.get(COOKIE):
         resp.set_cookie(COOKIE, uuid.uuid4().hex, max_age=60 * 60 * 24 * 30, samesite="lax")
     return resp
@@ -455,6 +458,134 @@ def ops_scenario(pid: str, scenario: str):
 def ops_activate(pid: str):
     activate(pid, "operator (simulated payment)")
     return RedirectResponse("/ops", status_code=303)
+
+
+# ---------------------------------------------------------------- play-money rain markets (testnet)
+
+
+def markets_on() -> bool:
+    """Flagsmith `prediction_market` (environment-level kill switch) and a deployed contract."""
+    return market.enabled() and flags.env_enabled("prediction_market")
+
+
+def _market_visitor(request: Request) -> str:
+    if not markets_on():
+        raise HTTPException(404, "Rain markets are switched off right now.")
+    return identity_for("web", request.cookies.get(COOKIE) or "")
+
+
+def _chart(points: list[tuple[float, float]], w: int = 640, h: int = 200) -> dict:
+    """Step chart of the YES price as SVG path data (0..100% on the y axis)."""
+    if len(points) < 2:
+        return {}
+    t0, t1 = points[0][0], max(points[-1][0], points[0][0] + 1)
+    xy = [((t - t0) / (t1 - t0) * w, h - p * h) for t, p in points]
+    d = f"M{xy[0][0]:.1f},{xy[0][1]:.1f}"
+    for (x, y), (_, py) in zip(xy[1:], xy):
+        d += f" L{x:.1f},{py:.1f} L{x:.1f},{y:.1f}"
+    return {"line": d, "area": d + f" L{w},{h} L0,{h} Z", "w": w, "h": h, "last_y": xy[-1][1]}
+
+
+def _with_cookie(request: Request, resp):
+    if not request.cookies.get(COOKIE):
+        resp.set_cookie(COOKIE, uuid.uuid4().hex, max_age=60 * 60 * 24 * 30, samesite="lax")
+    return resp
+
+
+@app.get("/markets", response_class=HTMLResponse)
+def markets_page(request: Request):
+    who = _market_visitor(request)
+    ms = market.markets()
+    for m in ms:
+        m["chart"] = _chart(market.history(m["id"]), 160, 40)
+    return _with_cookie(request, templates.TemplateResponse(request, "markets.html", {
+        "markets": ms, "acct": market.account(who) if request.cookies.get(COOKIE) else None,
+        "contract_url": market.contract_url()}))
+
+
+@app.get("/markets/{mid}", response_class=HTMLResponse)
+def market_page(mid: int, request: Request):
+    who = _market_visitor(request)
+    m = market.market(mid)
+    if not m:
+        raise HTTPException(404)
+    acct = market.account(who) if request.cookies.get(COOKIE) else None
+    recent = [{**t, "url": market.tx_url(t["tx"])} for t in db.trades(market_id=mid)[-12:]][::-1]
+    return _with_cookie(request, templates.TemplateResponse(request, "market.html", {
+        "m": m, "chart": _chart(market.history(mid)), "acct": acct, "pos": (acct or {}).get("positions", {}).get(mid),
+        "recent": recent, "ok": request.query_params.get("ok"), "err": request.query_params.get("err"),
+        "side": request.query_params.get("side", "yes"), "contract_url": market.contract_url(),
+        "tx_url": market.tx_url}))
+
+
+@app.get("/markets/{mid}/quote")
+def market_quote(mid: int, request: Request, side: str = "yes", credits: float = 0, action: str = "buy"):
+    _market_visitor(request)
+    guard.limit_ip(request, "mquote", 120, 600)
+    m = market.market(mid)
+    if not m or not m["open"] or credits <= 0:
+        return {"shares": 0}
+    if action == "sell":
+        return {"credits": round(market.quote_sell(mid, side == "yes", min(credits, 1e9)), 2)}
+    shares = market.quote_buy(mid, side == "yes", min(credits, 1000))
+    return {"shares": round(shares, 2), "avg": round(credits / shares, 3) if shares else None,
+            "payout": round(shares, 2), "profit": round(shares - credits, 2)}
+
+
+@app.post("/markets/{mid}/trade")
+def market_trade(mid: int, request: Request, side: str = Form("yes"), action: str = Form("buy"),
+                 amount: float = Form(0)):
+    who = _market_visitor(request)
+    if not request.cookies.get(COOKIE):
+        raise HTTPException(400, "Open the market page first.")
+    guard.limit_ip(request, "mtrade", 30, 600)
+    if not guard.allow("mtrade:all", config.MARKET_TRADES_PER_DAY, 86400):
+        return RedirectResponse(f"/markets/{mid}?err=Trading+is+paused+for+today+(gas+budget)", status_code=303)
+    yes = side == "yes"
+    try:
+        if action == "sell":
+            pos = market.account(who)["positions"].get(mid, {})
+            shares = min(float(amount), pos.get("yes" if yes else "no", 0))
+            r = market.sell(who, mid, yes, shares)
+            msg = f"Sold {r['shares']:.2f} {side.upper()} for {r['credits']:.2f} credits"
+        else:
+            if not 1 <= amount <= 1000:
+                raise market.TradeError("enter 1 to 1,000 credits")
+            r = market.buy(who, mid, yes, float(amount))
+            msg = f"Bought {r['shares']:.2f} {side.upper()} for {r['credits']:.0f} credits"
+        db.log_event(None, "market.trade", {"market": mid, "side": side, "action": action, "tx": r["tx"]})
+        return RedirectResponse(f"/markets/{mid}?side={side}&ok={r['tx']}&msg={msg}", status_code=303)
+    except market.TradeError as e:
+        return RedirectResponse(f"/markets/{mid}?side={side}&err={str(e).capitalize()}", status_code=303)
+    except Exception as e:
+        log.exception("trade failed")
+        return RedirectResponse(f"/markets/{mid}?side={side}&err=The+testnet+is+slow+right+now,+try+again "
+                                f"({e.__class__.__name__})", status_code=303)
+
+
+@app.get("/portfolio", response_class=HTMLResponse)
+def portfolio_page(request: Request):
+    who = _market_visitor(request)
+    acct = market.account(who) if request.cookies.get(COOKIE) else {"credits": 1000.0, "positions": {}, "granted": False}
+    rows = []
+    for mid, p in acct["positions"].items():
+        m = market.market(mid)
+        if not m:
+            continue
+        value = p["yes"] * (1.0 if m["outcome"] == "yes" else 0.0 if m["outcome"] == "no" else m["yes_price"]) + \
+            p["no"] * (1.0 if m["outcome"] == "no" else 0.0 if m["outcome"] == "yes" else 1 - m["yes_price"])
+        rows.append({"m": m, "p": p, "value": value})
+    mine = [{**t, "url": market.tx_url(t["tx"])} for t in db.trades(identity=who)][::-1]
+    return _with_cookie(request, templates.TemplateResponse(request, "portfolio.html", {
+        "acct": acct, "rows": rows, "trades": mine, "collected": request.query_params.get("collected")}))
+
+
+@app.post("/portfolio/collect")
+def portfolio_collect(request: Request):
+    who = _market_visitor(request)
+    guard.limit_ip(request, "mtrade", 30, 600)
+    done = market.redeem_all(who)
+    return RedirectResponse(f"/portfolio?collected={sum(d['payout'] for d in done):.2f}", status_code=303)
 
 
 # ---------------------------------------------------------------- operator console

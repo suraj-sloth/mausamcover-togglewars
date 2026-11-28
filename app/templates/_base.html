@@ -5,10 +5,12 @@
 <title>{% block title %}MausamCover{% endblock %}</title>
 <style>
   :root { --bg:#fbf7f0; --fg:#1f1a14; --muted:#6d6458; --line:#e8dfd2; --card:#fff;
-          --accent:#c2410c; --accent-fg:#fff; --ok:#15803d; --warn:#b45309; --soft:#fff4e6; }
+          --accent:#c2410c; --accent-fg:#fff; --ok:#15803d; --warn:#b45309; --soft:#fff4e6;
+          --yes:#15803d; --yes-soft:#e8f6ec; --no:#be123c; --no-soft:#fdecef; }
   @media (prefers-color-scheme: dark) {
     :root { --bg:#15120f; --fg:#efe9e1; --muted:#a89f93; --line:#2e2923; --card:#1d1915;
-            --accent:#f97316; --accent-fg:#1a0d03; --soft:#2a1d10; } }
+            --accent:#f97316; --accent-fg:#1a0d03; --soft:#2a1d10;
+            --yes:#4ade80; --yes-soft:#11271a; --no:#fb7185; --no-soft:#2c1318; } }
   * { box-sizing:border-box }
   body { margin:0; font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg) }
   .wrap { max-width:520px; margin:0 auto; padding:24px 16px 48px }

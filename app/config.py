@@ -38,6 +38,13 @@ RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID")
 RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET")
 RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET")
 
+# Play-money prediction markets on a testnet (contracts/MausamMarket.sol). The key only ever holds faucet ETH.
+CHAIN_RPC_URL = env("CHAIN_RPC_URL", "https://sepolia.base.org")
+CHAIN_PRIVATE_KEY = env("CHAIN_PRIVATE_KEY")
+CHAIN_NETWORK = env("CHAIN_NETWORK", "base-sepolia")
+CHAIN_EXPLORER = env("CHAIN_EXPLORER", "https://sepolia.basescan.org").rstrip("/")
+MARKET_TRADES_PER_DAY = int(env("MARKET_TRADES_PER_DAY", "3000"))  # gas budget guard
+
 # Abuse protection
 OPS_PASSWORD = env("OPS_PASSWORD")                       # /ops login: user "ops", this password
 SARVAM_DAILY_CAP = int(env("SARVAM_DAILY_CAP", "1500"))  # Sarvam API calls per day (IST), per server process

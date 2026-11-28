@@ -52,10 +52,39 @@ each metric, real and simulated traffic shown separately._
    per identity, so it is balanced across arms.
 4. **Live pricing config:** `rain_threshold_mm` (mela trigger) and `market_loading` are remote-config values read at
    quote time.
-5. **Kill switches:** `voice_intake` and `voice_reply` control Sarvam speech-to-text and text-to-speech.
+5. **Kill switches:** `voice_intake` and `voice_reply` control Sarvam speech-to-text and text-to-speech;
+   `prediction_market` turns the rain markets on or off.
 
 Code: [app/flags.py](app/flags.py) (evaluate once, `expose()` at display, `track()` for conversions) and
 [app/main.py](app/main.py) (where each event fires).
+
+## Rain markets (play money, Base Sepolia testnet)
+
+[`/markets`](https://sloththin2.tail787363.ts.net/markets) is a Kalshi/Polymarket-style page for questions like
+*"Will 15 mm or more of rain fall at Commercial Street between 4 and 10 PM on Saturday?"*
+
+- **Contract:** [contracts/MausamMarket.sol](contracts/MausamMarket.sol), a binary constant-product market maker
+  (the Gnosis/Omen fixed-product design): YES + NO prices sum to 1, buying YES pushes its price up, and a winning
+  share pays 1 credit. Tests: [tests/test_market_contract.py](tests/test_market_contract.py) and
+  [tests/test_market_flow.py](tests/test_market_flow.py).
+- **Play money:** everyone gets 1,000 free credits with no value. Nothing can be bought or withdrawn; it's not
+  betting or investing.
+- **No wallet needed:** the server signs each trade with one operator key and pays the testnet gas, so it is
+  custodial. The contract still enforces every balance, price and payout, and each trade links to Basescan.
+- **Resolution:** from Open-Meteo hourly rainfall. Each market's rule (coordinates, time windows, threshold) is in
+  [contracts/deployments.json](contracts/deployments.json), so anyone can recompute it
+  (`scripts/markets.py resolve --dry-run`).
+- **Why it's here:** each market starts at the rain odds MausamCover's pricing assumes, so trading puts a public
+  price on the insurer's assumption.
+- **Flagsmith:** `prediction_market` is an environment-level kill switch for the whole section.
+
+```sh
+uv run python scripts/markets.py balance   # operator wallet (fund it from a Base Sepolia faucet)
+uv run python scripts/markets.py deploy    # deploy, writes contracts/deployments.json
+uv run python scripts/markets.py create    # open the default markets
+uv run python scripts/markets.py resolve   # resolve finished markets from Open-Meteo
+uv run --group chain-dev python tests/test_market_flow.py
+```
 
 ## Traffic
 
@@ -103,9 +132,11 @@ app/quotes.py     the two arms (same numbers, different framing)
 app/flags.py      Flagsmith: evaluate, expose at display, track conversions
 app/main.py       web quote page, guided Telegram bot, test payments, /ops console (password)
 app/guard.py      rate limits, /ops password, webhook signatures, Sarvam daily budget
+app/market.py     play-money rain markets: reads and relays trades to contracts/MausamMarket.sol (Base Sepolia)
+contracts/        MausamMarket.sol, compiled ABI/bytecode, deployments.json (address + market rules)
 app/engine.py     business types, pricing (rain cover + basis-gap cover priced by a simulated LMSR market), settlement
 app/sarvam.py     speech-to-text, field extraction, faithful translation, text-to-speech
-scripts/          Flagsmith setup (CLI), traffic simulator, integration check
+scripts/          Flagsmith setup (CLI), traffic simulator, integration check, market deploy/create/resolve
 deploy/           systemd user service + Tailscale Funnel setup for a small Linux box
 ```
 

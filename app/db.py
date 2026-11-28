@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS policies (
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, policy_id TEXT, kind TEXT, detail_json TEXT, at REAL
 );
+-- local mirror of on-chain market trades (for price charts and portfolios; the chain is the source of truth)
+CREATE TABLE IF NOT EXISTS market_trades (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, market_id INTEGER, identity TEXT, yes INTEGER, buy INTEGER,
+  credits REAL, shares REAL, yes_price REAL, tx TEXT, at REAL
+);
 """
 
 
@@ -123,3 +128,26 @@ def _policy(r) -> dict:
     d = dict(r)
     d["quote"] = json.loads(d.pop("quote_json"))
     return d
+
+
+def log_trade(market_id: int, identity: str, yes: bool, buy: bool, credits: float, shares: float, yes_price: float,
+              tx: str):
+    with conn() as c:
+        c.execute("INSERT INTO market_trades (market_id, identity, yes, buy, credits, shares, yes_price, tx, at) "
+                  "VALUES (?,?,?,?,?,?,?,?,?)", (market_id, identity, int(yes), int(buy), credits, shares, yes_price,
+                                                 tx, time.time()))
+
+
+def trades(market_id: int | None = None, identity: str | None = None, limit: int = 500) -> list[dict]:
+    q, args = "SELECT * FROM market_trades WHERE 1=1", []
+    if market_id is not None:
+        q, args = q + " AND market_id=?", [*args, market_id]
+    if identity is not None:
+        q, args = q + " AND identity=?", [*args, identity]
+    with conn() as c:
+        return [dict(r) for r in c.execute(q + " ORDER BY at DESC LIMIT ?", (*args, limit))][::-1]
+
+
+def market_identities(market_id: int) -> list[str]:
+    with conn() as c:
+        return [r[0] for r in c.execute("SELECT DISTINCT identity FROM market_trades WHERE market_id=?", (market_id,))]

@@ -1,0 +1,119 @@
+{% extends "_base.html" %}
+{% block title %}{{ m.question }} · Rain markets{% endblock %}
+{% block head %}{% include "_market_head.html" %}
+<style>
+  .side { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px }
+  .side label { position:relative; text-align:center; padding:12px; border-radius:12px; font-weight:800; cursor:pointer; border:2px solid transparent }
+  .side input { position:absolute; opacity:0; pointer-events:none }
+  .side .y { background:var(--yes-soft); color:var(--yes) } .side .n { background:var(--no-soft); color:var(--no) }
+  .side label:has(input:checked) { border-color:currentColor }
+  .side label:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px }
+  .amts { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 }
+  .amts button { font:inherit; font-size:14px; padding:8px 12px; border-radius:999px; border:1.5px solid var(--line); background:var(--bg); color:var(--fg); cursor:pointer }
+  .est { font-size:14px; color:var(--muted); min-height:42px; margin-top:8px }
+  .est b { color:var(--fg) }
+  .grid2 { display:grid; grid-template-columns:1.4fr 1fr; gap:16px } @media (max-width:640px) { .grid2 { grid-template-columns:1fr } }
+  .ok { color:var(--ok) }
+</style>{% endblock %}
+{% block body %}
+<div class="wrap wide">
+  <div class="topnav">
+    <a href="/markets">← All rain markets</a>
+    <div><a href="/portfolio">Portfolio</a>{% if acct %} <span class="bal">· {{ '{:,.2f}'.format(acct.credits) }} credits</span>{% endif %}</div>
+  </div>
+  <h1 style="margin-top:16px">{{ m.question }}</h1>
+  <div style="display:flex;gap:16px;align-items:baseline;flex-wrap:wrap">
+    <div class="chance">{{ '%.0f' % (m.yes_price * 100) }}%<small> chance</small></div>
+    <div class="meta">{% if m.outcome == 'yes' %}<span class="tag yes">Resolved YES</span>{% elif m.outcome == 'no' %}<span class="tag no">Resolved NO</span>
+      {% elif not m.open %}<span class="tag closed">Closed · resolving</span>{% else %}Closes {{ m.close | ist }}{% endif %}
+      · {{ '{:,.0f}'.format(m.volume) }} credits traded</div>
+  </div>
+
+  {% if ok %}<p class="note ok" role="status">✓ {{ request.query_params.get('msg', 'Done') }} ·
+    <a href="{{ tx_url(ok) }}" target="_blank" rel="noopener">view transaction on Basescan</a></p>{% endif %}
+  {% if err %}<p class="note" role="alert">{{ err }}</p>{% endif %}
+
+  <div class="grid2">
+    <div class="card">
+      {% if chart %}<svg class="chart" viewBox="0 0 {{ chart.w }} {{ chart.h }}" role="img" aria-label="YES price over time">
+        <line x1="0" x2="{{ chart.w }}" y1="{{ chart.h / 2 }}" y2="{{ chart.h / 2 }}" stroke="var(--line)" stroke-dasharray="4 4"/>
+        <path d="{{ chart.area }}" fill="var(--yes-soft)"/>
+        <path d="{{ chart.line }}" fill="none" stroke="var(--yes)" stroke-width="2.5"/>
+      </svg>
+      <div class="meta" style="display:flex;justify-content:space-between"><span>opened</span><span>50% line dashed</span><span>now</span></div>
+      {% endif %}
+      <h2 style="font-size:15px;margin:18px 0 6px">Rules</h2>
+      <p class="small" style="margin:0">{{ m.rules }}</p>
+      {% if m.note %}<p class="note small" style="margin-top:10px"><b>Resolution:</b> {{ m.note }}</p>{% endif %}
+    </div>
+
+    <div class="card">
+      {% if m.open %}
+      <form method="post" action="/markets/{{ m.id }}/trade" id="tf">
+        <input type="hidden" name="action" value="buy">
+        <div class="side">
+          <label class="y"><input type="radio" name="side" value="yes" {{ 'checked' if side != 'no' }}>Yes {{ '%.0f' % (m.yes_price * 100) }}¢</label>
+          <label class="n"><input type="radio" name="side" value="no" {{ 'checked' if side == 'no' }}>No {{ '%.0f' % (100 - m.yes_price * 100) }}¢</label>
+        </div>
+        <label for="amt">Credits to spend</label>
+        <input id="amt" name="amount" type="number" inputmode="decimal" min="1" max="1000" step="1" value="50" required>
+        <div class="amts">{% for n in [10, 50, 100, 250] %}<button type="button" data-n="{{ n }}">{{ n }}</button>{% endfor %}</div>
+        <div class="est" id="est" aria-live="polite"></div>
+        <button class="btn" type="submit" id="go">Buy</button>
+        <p class="small muted" style="margin:8px 0 0">Each winning share pays 1 credit. The trade is sent to Base Sepolia and takes a few seconds.</p>
+      </form>
+      {% else %}<p class="muted" style="margin:0">Trading has closed{% if m.outcome == 'open' %}; the market resolves once the rainfall data is in{% endif %}.</p>{% endif %}
+
+      {% if pos %}
+      <h2 style="font-size:15px;margin:18px 0 6px">Your position</h2>
+      <table class="t">
+        {% for s in ['yes', 'no'] %}{% if pos[s] > 0 %}
+        <tr><td><span class="tag {{ s }}">{{ s | upper }}</span> {{ '%.2f' % pos[s] }} shares</td>
+          <td class="num">{% if m.open %}<form method="post" action="/markets/{{ m.id }}/trade" style="margin:0">
+            <input type="hidden" name="action" value="sell"><input type="hidden" name="side" value="{{ s }}">
+            <input type="hidden" name="amount" value="{{ pos[s] }}"><button class="link" style="width:auto;padding:0">Sell all</button></form>{% endif %}</td></tr>
+        {% endif %}{% endfor %}
+      </table>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if recent %}
+  <div class="card">
+    <h2 style="font-size:15px;margin:0 0 6px">Recent trades</h2>
+    <table class="t">
+      {% for t in recent %}<tr><td>{{ 'Bought' if t.buy else 'Sold' }} <span class="tag {{ 'yes' if t.yes else 'no' }}">{{ 'YES' if t.yes else 'NO' }}</span></td>
+        <td class="num">{{ '%.2f' % t.shares }} sh · {{ '%.0f' % t.credits }} cr</td><td class="num">→ {{ '%.0f' % (t.yes_price * 100) }}%</td>
+        <td class="num"><a href="{{ t.url }}" target="_blank" rel="noopener">tx ↗</a></td></tr>{% endfor %}
+    </table>
+  </div>
+  {% endif %}
+  <p class="playmoney">Play money on a testnet: credits have no value and can't be withdrawn. Trades are signed by
+    MausamCover's server for you (no wallet needed), and the <a href="{{ contract_url }}" target="_blank" rel="noopener">contract</a>
+    enforces every balance, price and payout.</p>
+</div>
+{% if m.open %}
+<script>
+  const f = document.getElementById('tf'), amt = document.getElementById('amt'), est = document.getElementById('est'),
+        go = document.getElementById('go');
+  let timer;
+  function side() { return f.querySelector('input[name=side]:checked').value; }
+  async function update() {
+    const s = side(), n = Number(amt.value || 0);
+    go.textContent = `Buy ${s === 'yes' ? 'Yes' : 'No'} for ${n || 0} credits`;
+    if (!n) { est.textContent = ''; return; }
+    try {
+      const r = await (await fetch(`/markets/{{ m.id }}/quote?side=${s}&credits=${n}`)).json();
+      est.innerHTML = r.shares ? `You get <b>${r.shares}</b> shares at about ${Math.round(r.avg * 100)}¢ each.<br>` +
+        `Pays <b>${r.payout}</b> credits if ${s.toUpperCase()} (+${r.profit}).` : '';
+    } catch (e) { est.textContent = ''; }
+  }
+  function soon() { clearTimeout(timer); timer = setTimeout(update, 250); }
+  amt.addEventListener('input', soon);
+  f.querySelectorAll('input[name=side]').forEach(r => r.addEventListener('change', update));
+  f.querySelectorAll('.amts button').forEach(b => b.addEventListener('click', () => { amt.value = b.dataset.n; update(); }));
+  f.addEventListener('submit', () => { go.disabled = true; go.textContent = 'Confirming on Base Sepolia…'; });
+  update();
+</script>
+{% endif %}
+{% endblock %}

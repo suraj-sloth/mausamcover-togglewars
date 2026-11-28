@@ -121,3 +121,24 @@ def track(event: str, identity: str, value: float | None = None):
         fs.track_event(event, identifier=identity, value=value)
     except Exception as e:
         log.warning("track %s failed: %s", event, e)
+
+
+_env_cache: dict[str, tuple[float, bool]] = {}
+
+
+def env_enabled(feature: str, default: bool = False, ttl: float = 20.0) -> bool:
+    """Environment-level on/off (no identity, so no traits are written). Used for kill switches like
+    prediction_market. Cached for `ttl` seconds."""
+    import time
+    hit = _env_cache.get(feature)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    fs = _get()
+    val = default
+    if fs is not None:
+        try:
+            val = fs.get_environment_flags().is_feature_enabled(feature)
+        except Exception as e:
+            log.warning("env flag %s: %s", feature, e)
+    _env_cache[feature] = (time.time(), val)
+    return val

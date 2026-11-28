@@ -1,0 +1,39 @@
+{% extends "_base.html" %}
+{% block title %}Rain markets · MausamCover{% endblock %}
+{% block head %}{% include "_market_head.html" %}{% endblock %}
+{% block body %}
+<div class="wrap wide">
+  <div class="topnav">
+    <div class="brand">🌧️ MausamCover <span class="muted" style="font-weight:500">· Rain markets</span></div>
+    <div><a href="/portfolio">Portfolio</a>{% if acct %} <span class="bal">· {{ '{:,.0f}'.format(acct.credits) }} credits</span>{% endif %}</div>
+  </div>
+  <p class="playmoney"><b>Play money on a testnet.</b> Everyone gets 1,000 free credits. They have no value, can't be
+    bought or withdrawn, and this is not betting or investing. Every trade is a real Base Sepolia transaction you can check.</p>
+
+  <div class="card">
+    {% for m in markets %}
+    <a class="mkt" href="/markets/{{ m.id }}">
+      <div>
+        <div class="qq">{{ m.question }}</div>
+        <div class="meta" style="margin-top:4px">
+          {% if m.outcome == 'yes' %}<span class="tag yes">Resolved YES</span>
+          {% elif m.outcome == 'no' %}<span class="tag no">Resolved NO</span>
+          {% elif not m.open %}<span class="tag closed">Closed · resolving</span>
+          {% else %}Closes {{ m.close | ist }}{% endif %}
+          · {{ '{:,.0f}'.format(m.volume) }} credits traded</div>
+      </div>
+      <div style="text-align:right">
+        <div class="chance">{{ '%.0f' % (m.yes_price * 100) }}%<small> chance</small></div>
+        {% if m.chart %}<svg class="chart" viewBox="0 0 {{ m.chart.w }} {{ m.chart.h }}" style="width:160px;margin-top:6px" aria-hidden="true">
+          <path d="{{ m.chart.line }}" fill="none" stroke="var(--yes)" stroke-width="2"/></svg>{% endif %}
+      </div>
+      {% if m.open %}<div class="yn"><span class="pill yes">Yes {{ '%.0f' % (m.yes_price * 100) }}¢</span>
+        <span class="pill no">No {{ '%.0f' % (100 - m.yes_price * 100) }}¢</span></div>{% endif %}
+    </a>
+    {% else %}<p class="muted">No markets yet.</p>{% endfor %}
+  </div>
+  <p class="small muted" style="margin-top:16px">Markets resolve from Open-Meteo recorded rainfall. Their starting prices
+    are the rain odds MausamCover's quotes assume, so trading tests the insurer's assumption.
+    <a href="{{ contract_url }}" target="_blank" rel="noopener">Contract on Basescan</a> · <a href="/">Get rain cover</a></p>
+</div>
+{% endblock %}

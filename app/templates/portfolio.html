@@ -1,0 +1,29 @@
+{% extends "_base.html" %}
+{% block title %}Portfolio · Rain markets{% endblock %}
+{% block head %}{% include "_market_head.html" %}{% endblock %}
+{% block body %}
+<div class="wrap wide">
+  <div class="topnav"><a href="/markets">← All rain markets</a></div>
+  <h1 style="margin-top:16px">Your portfolio</h1>
+  <div class="chance">{{ '{:,.2f}'.format(acct.credits) }}<small> credits available{% if not acct.granted %} (your free 1,000, added on your first trade){% endif %}</small></div>
+  {% if collected and collected != '0.00' %}<p class="note ok">✓ Collected {{ collected }} credits from resolved markets.</p>{% endif %}
+  <div class="card">
+    <h2 style="font-size:15px;margin:0 0 6px">Positions</h2>
+    {% if rows %}
+    <table class="t">
+      <tr><th>Market</th><th class="num">Shares</th><th class="num">Value now</th></tr>
+      {% for r in rows %}<tr><td><a href="/markets/{{ r.m.id }}">{{ r.m.question }}</a>
+          {% if r.m.outcome in ('yes', 'no') %}<span class="tag {{ r.m.outcome }}">Resolved {{ r.m.outcome | upper }}</span>{% endif %}</td>
+        <td class="num">{% if r.p.yes %}{{ '%.2f' % r.p.yes }} YES{% endif %} {% if r.p.no %}{{ '%.2f' % r.p.no }} NO{% endif %}</td>
+        <td class="num">{{ '%.2f' % r.value }}{% if r.p.redeemed %} <span class="muted small">collected</span>{% endif %}</td></tr>{% endfor %}
+    </table>
+    {% if rows | selectattr('m.outcome', 'in', ['yes', 'no', 'invalid']) | rejectattr('p.redeemed') | list %}
+    <form method="post" action="/portfolio/collect"><button class="btn">Collect winnings from resolved markets</button></form>{% endif %}
+    {% else %}<p class="muted">No positions yet. <a href="/markets">Pick a market</a>.</p>{% endif %}
+  </div>
+  {% if trades %}<div class="card"><h2 style="font-size:15px;margin:0 0 6px">Your trades</h2>
+    <table class="t">{% for t in trades %}<tr><td>{{ 'Bought' if t.buy else 'Sold' }} <span class="tag {{ 'yes' if t.yes else 'no' }}">{{ 'YES' if t.yes else 'NO' }}</span> · market #{{ t.market_id }}</td>
+      <td class="num">{{ '%.2f' % t.shares }} sh · {{ '%.2f' % t.credits }} cr</td><td class="num"><a href="{{ t.url }}" target="_blank" rel="noopener">tx ↗</a></td></tr>{% endfor %}</table></div>{% endif %}
+  <p class="playmoney">Play money on a testnet. Credits have no value and can't be withdrawn.</p>
+</div>
+{% endblock %}
