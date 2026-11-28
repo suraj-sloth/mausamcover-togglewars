@@ -1,4 +1,5 @@
-"""Operator tasks for the play-money rain markets (contracts/MausamMarket.sol, Base Sepolia by default).
+"""Operator tasks for the play-money rain markets (contracts/MausamMarket.sol, Base Sepolia by default;
+set CHAIN_NETWORK=hyperevm-testnet in .env for Hyperliquid's HyperEVM testnet).
 
   uv run python scripts/markets.py balance          # operator wallet + gas
   uv run python scripts/markets.py deploy           # deploy the contract, write contracts/deployments.json
@@ -117,13 +118,14 @@ def main():
         w3 = Web3(Web3.HTTPProvider(config.CHAIN_RPC_URL))
         acct = w3.eth.account.from_key(config.CHAIN_PRIVATE_KEY)
         bal = w3.eth.get_balance(acct.address)
-        print(f"operator {acct.address} on chain {w3.eth.chain_id}: {w3.from_wei(bal, 'ether')} ETH")
+        print(f"operator {acct.address} on {config.CHAIN_NAME} (chain {w3.eth.chain_id}): "
+              f"{w3.from_wei(bal, 'ether')} {config.CHAIN_GAS}")
         if a.cmd == "balance":
             return
         if market.deployment().get("address"):
             sys.exit(f"already deployed at {market.deployment()['address']} (edit contracts/deployments.json to redeploy)")
         if bal == 0:
-            sys.exit("the operator wallet has no gas: fund it from a Base Sepolia faucet first")
+            sys.exit(f"the operator wallet has no {config.CHAIN_GAS} for gas on {config.CHAIN_NAME}: fund it first")
         art = json.loads(market.ART.read_text())
         C = w3.eth.contract(abi=art["abi"], bytecode=art["bytecode"])
         tip = w3.to_wei(0.001, "gwei")

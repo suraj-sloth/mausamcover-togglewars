@@ -122,7 +122,8 @@ uv run --group chain-dev python tests/test_market_flow.py
 - **Simulated panel:** [scripts/simulate_traffic.py](scripts/simulate_traffic.py). Each synthetic visitor is a new
   Flagsmith identity, so **Flagsmith picks the arm**. The visitor gets a business type and a persona (what they sell or
   grow, schooling, reading language, past insurance experience, cash cushion or loans, rain memories), and Sarvam's chat model, playing that persona,
-  **reads the exact quote text that arm renders** and decides ACCEPT / ASK / IGNORE, then PAY / LEAVE. Nothing in
+  **reads the exact quote text that arm renders** (minus the "hackathon demo" footer, which both arms carry) and
+  decides ACCEPT / ASK / IGNORE, then PAY / LEAVE. Nothing in
   the script knows which arm "should" win. `--mode heuristic` ignores the text completely and only tests the
   event plumbing.
 

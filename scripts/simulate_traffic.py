@@ -88,12 +88,16 @@ def describe(p: dict) -> str:
     }[p["business"]]
     school = p["school"].replace("a college", "are a college")
     return (f"{who} You {school} and {p['reading']}. You {p['insurance']}. Money: {p['cushion']}. You {p['rain']}. "
-            "You are busy and practical; most offers you get on your phone you ignore.")
+            "You are busy and practical. You heard about rain cover from a neighbour and asked for this quote "
+            "yourself by typing in your details; you will only take it if it makes sense for you.")
 
 
 DECIDE_SYS = """You role-play a real person deciding what to do with a message on their phone. Stay in character.
-Be realistic: many people ignore offers, some ask what it means, some accept. Answer with exactly one word on the
-first line: {options}. On the second line, give your reason in at most 15 words, in character."""
+The choices mean exactly this (these are the buttons on the screen):
+ACCEPT = tap "Cover me" (you want it). ASK = tap "What does this mean?" because something in the message is
+unclear to you. IGNORE = close it (you understood it and don't want it). PAY = pay now. LEAVE = don't pay.
+Be realistic. Answer with exactly one word on the first line: {options}. On the second line, give your reason in at
+most 15 words, in character."""
 
 
 def llm_decide(p: dict, message: str, options: list[str]) -> tuple[str, str]:
@@ -123,13 +127,16 @@ def visit(i: int, mode: str, seed: int) -> dict:
     ev = flags.evaluate(ident, p["place"], p["business"])
     q = engine.make_quote(p["amount"], p["place"], ev.enabled["basis_gap_cover"], ev.cfg, p["business"])
     pid = "SIM-" + uuid.uuid4().hex[:8].upper()
+
+    # The personas read the offer as a real product would show it: without the "hackathon demo" footer, which both
+    # arms carry and which otherwise dominates the decision ("it's just a demo"). Everything else is identical.
+    text = quotes.as_text(q, ev.style).replace("\n\n" + quotes.FOOTER, "")
+    # Decide first: if the model call fails, the visit never happened, so no exposure is sent for it.
+    choice, why = decide(text, ["ACCEPT", "ASK", "IGNORE"])
     db.save_policy(pid, ident, "en-IN", q.terms(), q.terms_hash(), "quoted", "", ident, ev.style,
                    ev.in_experiment, "sim")
     flags.expose(ev)
     db.log_event(pid, "exposure", {"style": ev.style, "variant": ev.variant, "in_experiment": ev.in_experiment})
-
-    text = quotes.as_text(q, ev.style)
-    choice, why = decide(text, ["ACCEPT", "ASK", "IGNORE"])
     asked = choice == "ASK"
     if asked:
         flags.track("asked_clarification", ident)

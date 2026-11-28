@@ -38,15 +38,22 @@ RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID")
 RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET")
 RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET")
 
-# Play-money prediction markets on a testnet (contracts/MausamMarket.sol). The key only ever holds faucet ETH.
-CHAIN_RPC_URL = env("CHAIN_RPC_URL", "https://sepolia.base.org")
-CHAIN_PRIVATE_KEY = env("CHAIN_PRIVATE_KEY")
+# Play-money prediction markets on a testnet (contracts/MausamMarket.sol). The key only ever holds faucet gas.
+# Pick the chain with CHAIN_NETWORK; each CHAIN_* setting below can still be overridden on its own.
+NETWORKS = {
+    "base-sepolia": {"rpc": "https://sepolia.base.org", "name": "Base Sepolia",
+                     "explorer": "https://sepolia.basescan.org", "explorer_name": "Basescan", "gas": "ETH"},
+    "hyperevm-testnet": {"rpc": "https://rpc.hyperliquid-testnet.xyz/evm", "name": "HyperEVM testnet",
+                         "explorer": "https://testnet.purrsec.com", "explorer_name": "Purrsec", "gas": "HYPE"},
+}
 CHAIN_NETWORK = env("CHAIN_NETWORK", "base-sepolia")
-CHAIN_EXPLORER = env("CHAIN_EXPLORER", "https://sepolia.basescan.org").rstrip("/")
-CHAIN_NAME = env("CHAIN_NAME", "Base Sepolia")              # shown on the pages
-CHAIN_EXPLORER_NAME = env("CHAIN_EXPLORER_NAME", "Basescan")
-# HyperEVM testnet instead: CHAIN_RPC_URL=https://rpc.hyperliquid-testnet.xyz/evm CHAIN_NETWORK=hyperevm-testnet
-#   CHAIN_NAME="HyperEVM testnet" CHAIN_EXPLORER=https://testnet.purrsec.com CHAIN_EXPLORER_NAME=Purrsec
+_net = NETWORKS.get(CHAIN_NETWORK, NETWORKS["base-sepolia"])
+CHAIN_RPC_URL = env("CHAIN_RPC_URL", _net["rpc"])
+CHAIN_PRIVATE_KEY = env("CHAIN_PRIVATE_KEY")
+CHAIN_EXPLORER = env("CHAIN_EXPLORER", _net["explorer"]).rstrip("/")
+CHAIN_NAME = env("CHAIN_NAME", _net["name"])                # shown on the pages
+CHAIN_EXPLORER_NAME = env("CHAIN_EXPLORER_NAME", _net["explorer_name"])
+CHAIN_GAS = _net["gas"]
 MARKET_TRADES_PER_DAY = int(env("MARKET_TRADES_PER_DAY", "3000"))  # gas budget guard
 
 # Abuse protection

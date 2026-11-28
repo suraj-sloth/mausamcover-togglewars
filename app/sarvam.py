@@ -10,6 +10,7 @@ import base64
 import json
 import logging
 import re
+import time
 import shutil
 import subprocess
 import tempfile
@@ -31,17 +32,20 @@ def _post(path: str, **kw) -> httpx.Response:
     """POST with one retry: the venue network resets connections now and then."""
     if not guard.sarvam_spend():
         raise RuntimeError("Sarvam daily budget reached (SARVAM_DAILY_CAP)")
-    for attempt in range(3):
+    for attempt in range(6):
         try:
             r = httpx.post(f"{BASE}{path}", headers=_headers(), timeout=60, **kw)
-            if r.status_code >= 500 and attempt < 2:
+            if r.status_code == 429 and attempt < 5:  # rate limited: back off (Retry-After if given)
+                time.sleep(float(r.headers.get("Retry-After") or 0) or 2 ** (attempt + 1))
+                continue
+            if r.status_code >= 500 and attempt < 5:
                 continue
             if r.status_code >= 400:
                 log.warning("sarvam %s -> %s %s", path, r.status_code, r.text[:300])
             r.raise_for_status()
             return r
         except httpx.TransportError:
-            if attempt == 2:
+            if attempt == 5:
                 raise
             log.warning("sarvam %s transport error, retrying", path)
     raise RuntimeError("unreachable")
