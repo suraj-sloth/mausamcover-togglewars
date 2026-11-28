@@ -36,6 +36,8 @@ MELAS = {
     "commercial-street": {"name": "Commercial Street Diwali Mela", "lat": 12.9822, "lon": 77.6083},
     "malleshwaram": {"name": "Malleshwaram Festive Bazaar", "lat": 13.0035, "lon": 77.5709},
     "jayanagar": {"name": "Jayanagar 4th Block Mela", "lat": 12.9250, "lon": 77.5938},
+    "chickpet": {"name": "Chickpet Diwali Market", "lat": 12.9700, "lon": 77.5770},
+    "basavanagudi": {"name": "Basavanagudi Festive Fair", "lat": 12.9422, "lon": 77.5760},
 }
 
 # Who the cover is for. Same pricing formula for all: payout = payout_pct x the amount the person gives us, paid
@@ -56,6 +58,8 @@ BUSINESSES = {
             "vv-puram": {"name": "VV Puram Food Street", "lat": 12.9499, "lon": 77.5737},
             "shivajinagar": {"name": "Shivajinagar evening market", "lat": 12.9857, "lon": 77.6057},
             "jayanagar-complex": {"name": "Jayanagar Complex food lane", "lat": 12.9295, "lon": 77.5826},
+            "koramangala": {"name": "Koramangala food street", "lat": 12.9352, "lon": 77.6245},
+            "malleshwaram-8th": {"name": "Malleshwaram 8th Cross", "lat": 13.0031, "lon": 77.5643},
         },
         "covered_days": 8, "window": "17:00-23:00", "unit": "night", "period": "monsoon month of weekend nights",
         "rain_threshold_mm": 12.0, "trigger_prob": 0.13, "payout_pct": 0.40, "max_days": 3,
@@ -68,6 +72,8 @@ BUSINESSES = {
             "kolar": {"name": "Kolar", "crop": "tomatoes", "lat": 13.1362, "lon": 78.1292},
             "mandya": {"name": "Mandya", "crop": "paddy", "lat": 12.5218, "lon": 76.8951},
             "chikkaballapur": {"name": "Chikkaballapur", "crop": "grapes", "lat": 13.4355, "lon": 77.7315},
+            "hassan": {"name": "Hassan", "crop": "potatoes", "lat": 13.0072, "lon": 76.0962},
+            "tumakuru": {"name": "Tumakuru", "crop": "ragi", "lat": 13.3392, "lon": 77.1140},
         },
         "covered_days": 14, "window": "06:00-18:00", "unit": "day", "period": "harvest fortnight",
         "rain_threshold_mm": 25.0, "trigger_prob": 0.035, "payout_pct": 0.10, "max_days": 3,
@@ -81,8 +87,14 @@ def business(key: str) -> tuple[str, dict]:
     return (key, BUSINESSES[key]) if key in BUSINESSES else ("mela", BUSINESSES["mela"])
 
 
-def place(business_key: str, place_key: str) -> tuple[str, dict]:
+OTHER = "other"  # a place the person typed; main.py looks up its coordinates (Open-Meteo geocoding)
+
+
+def place(business_key: str, place_key: str, custom: dict | None = None) -> tuple[str, dict]:
     b = business(business_key)[1]
+    if place_key == OTHER and custom and custom.get("name"):
+        return OTHER, {"name": custom["name"][:60], "lat": float(custom["lat"]), "lon": float(custom["lon"]),
+                       **({"crop": custom["crop"]} if custom.get("crop") else {})}
     return (place_key, b["places"][place_key]) if place_key in b["places"] else next(iter(b["places"].items()))
 
 
@@ -192,11 +204,11 @@ class Quote:
 
 
 def make_quote(daily_sales: int, mela_key: str, layer2_enabled: bool, cfg: dict | None = None,
-               business_key: str = "mela") -> Quote:
+               business_key: str = "mela", custom_place: dict | None = None) -> Quote:
     """daily_sales = the amount the person tells us: sales per good day/evening/night, or harvest value (farm)."""
     c = {**DEFAULTS, **(cfg or {})}
     bkey, b = business(business_key)
-    mela_key, pl = place(bkey, mela_key)
+    mela_key, pl = place(bkey, mela_key, custom_place)
     # Remote config from Flagsmith (rain_threshold_mm) tunes the mela trigger; other businesses use their own.
     threshold = float(c["rain_threshold_mm"]) if bkey == "mela" else b["rain_threshold_mm"]
 
@@ -204,7 +216,7 @@ def make_quote(daily_sales: int, mela_key: str, layer2_enabled: bool, cfg: dict 
     l1_cap = l1_payout * int(b["max_days"])
     expected_trigger_days = min(b["trigger_prob"] * b["covered_days"], b["max_days"])
     l1_premium = round_inr(expected_trigger_days * l1_payout * c["layer1_loading"])
-    layer2_enabled = layer2_enabled and bkey == "mela"
+    layer2_enabled = layer2_enabled and bkey == "mela" and mela_key != OTHER  # the pool is per known mela
 
     q = Quote(
         mela_key=mela_key, mela_name=pl["name"], lat=pl["lat"], lon=pl["lon"],

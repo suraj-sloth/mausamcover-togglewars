@@ -62,12 +62,12 @@ def identity_for(channel: str, raw: str) -> str:
 
 
 def create_quote(identity: str, phone: str, channel: str, language: str, amount: int, place: str,
-                 business: str = "mela"):
+                 business: str = "mela", custom_place: dict | None = None):
     """Evaluate flags once, price the quote, store it. Exposure is recorded by the caller when it is shown."""
     business, _ = engine.business(business)
-    place, _ = engine.place(business, place)
+    place, _ = engine.place(business, place, custom_place)
     ev = flags.evaluate(identity, place, business)
-    q = engine.make_quote(amount, place, ev.enabled["basis_gap_cover"], ev.cfg, business)
+    q = engine.make_quote(amount, place, ev.enabled["basis_gap_cover"], ev.cfg, business, custom_place)
     pid = "MC-" + uuid.uuid4().hex[:8].upper()
     db.save_policy(pid, phone, language, q.terms(), q.terms_hash(), "quoted", "", identity, ev.style,
                    ev.in_experiment, channel)
@@ -133,12 +133,21 @@ def home(request: Request):
 
 
 @app.post("/quote", response_class=HTMLResponse)
-def web_quote(request: Request, daily_sales: int = Form(...), mela: str = Form(""), business: str = Form("mela")):
+def web_quote(request: Request, daily_sales: int = Form(...), mela: str = Form(""), business: str = Form("mela"),
+              other_place: str = Form("")):
     guard.limit_ip(request, "quote", 15, 600)
     visitor = request.cookies.get(COOKIE) or uuid.uuid4().hex
     daily_sales = max(500, min(int(daily_sales), 5_000_000))
+    custom = None
+    if mela == engine.OTHER:
+        custom = channels.geocode(other_place)
+        if not custom:
+            resp = templates.TemplateResponse(request, "home.html", {
+                "businesses": engine.BUSINESSES,
+                "error": f"We couldn't find “{other_place[:40]}”. Try a nearby town or pick a place from the list."})
+            return resp
     pid, q, ev = create_quote(identity_for("web", visitor), f"web:{visitor}", "web", "en-IN", daily_sales, mela,
-                              business)
+                              business, custom)
     shown(pid, ev)
     resp = templates.TemplateResponse(request, "quote.html",
                                       {"pid": pid, "q": q, "copy": quotes.render(q, ev.style), "clarify": None})
@@ -227,19 +236,23 @@ def _ask_place(to: str, bkey: str):
     CHAT[to] = {"business": bkey}
     places = engine.BUSINESSES[bkey]["places"]
     channels.send_whatsapp(to, PLACE_Q[bkey], buttons=[
-        (pl["name"] + (f" ({pl['crop']})" if pl.get("crop") else ""), f"p:{bkey}:{k}") for k, pl in places.items()])
+        *[(pl["name"] + (f" ({pl['crop']})" if pl.get("crop") else ""), f"p:{bkey}:{k}") for k, pl in places.items()],
+        ("📍 Other area", f"p:{bkey}:{engine.OTHER}")])
 
 
-def _ask_amount(to: str, bkey: str, pkey: str):
-    CHAT[to] = {"business": bkey, "place": pkey}
+def _ask_amount(to: str, bkey: str, pkey: str, custom: dict | None = None):
+    CHAT[to] = {"business": bkey, "place": pkey, **({"custom": custom} if custom else {})}
     b = engine.BUSINESSES[bkey]
     channels.send_whatsapp(to, f"{b['amount_q']} Tap one, or type the amount in rupees.",
                            buttons=[(quotes.inr(n), f"a:{bkey}:{pkey}:{n}") for n in b["amount_presets"]])
 
 
 def _send_quote(to: str, identity: str, channel: str, language: str, amount: int, bkey: str, pkey: str):
-    CHAT.pop(to, None)
-    pid, q, ev = create_quote(identity, to, channel, language, max(500, min(int(amount), 5_000_000)), pkey, bkey)
+    custom = CHAT.pop(to, {}).get("custom")
+    if pkey == engine.OTHER and not custom:  # lost the typed place (e.g. after a restart): ask again
+        return _ask_place(to, bkey)
+    pid, q, ev = create_quote(identity, to, channel, language, max(500, min(int(amount), 5_000_000)), pkey, bkey,
+                              custom)
     msg = quotes.as_text(q, ev.style)
     if sarvam.enabled() and language != "en-IN":
         try:
@@ -286,8 +299,13 @@ def handle_inbound(form: dict, audio: tuple[bytes, str] | None = None):
         if parts[0] == "b" and len(parts) == 2 and parts[1] in engine.BUSINESSES:
             return _ask_place(to, parts[1])
         if parts[0] == "p" and len(parts) == 3 and parts[1] in engine.BUSINESSES:
+            if parts[2] == engine.OTHER:
+                CHAT[to] = {"business": parts[1], "await_place": True}
+                return channels.send_whatsapp(to, "Type the name of your area, town or village.")
             return _ask_amount(to, parts[1], engine.place(parts[1], parts[2])[0])
         if parts[0] == "a" and len(parts) == 4 and parts[1] in engine.BUSINESSES and parts[3].isdigit():
+            if parts[2] == engine.OTHER and CHAT.get(to, {}).get("place") != engine.OTHER:
+                return _ask_place(to, parts[1])
             return _send_quote(to, identity, channel, language, int(parts[3]), parts[1], parts[2])
         if cb:
             return
@@ -314,9 +332,16 @@ def handle_inbound(form: dict, audio: tuple[bytes, str] | None = None):
                 channels.send_whatsapp(to, f"(heard: {text})")
 
         state = CHAT.get(to, {})
+        if state.get("await_place") and text:  # answering "type your area"
+            geo = channels.geocode(text)
+            if not geo:
+                return channels.send_whatsapp(to, f"I couldn't find “{text[:40]}”. Try a nearby town name.")
+            channels.send_whatsapp(to, f"📍 {geo['name']}")
+            return _ask_amount(to, state["business"], engine.OTHER, geo)
         amount = _amount_in(text)
         if state.get("business") and state.get("place") and amount:  # answered the "how much?" step by typing
             return _send_quote(to, identity, channel, language, amount, state["business"], state["place"])
+
 
         fields = sarvam.extract(text) if sarvam.enabled() and text else {}
         bkey = fields.get("business") if fields.get("business") in engine.BUSINESSES else state.get("business")

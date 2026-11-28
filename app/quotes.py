@@ -45,7 +45,7 @@ def _story(q: Quote) -> tuple[str, list[str]]:
             f"With MausamCover, if that rain is heavy {trigger}, {pay}",
         ]
     if q.business == "farm":
-        crop = q.crop or "harvest"
+        crop = q.crop or "crop"
         return "Don't let one storm spoil a season's work", [
             f"Picture your {crop} in {q.mela_name}, ready to harvest and worth about {inr(q.daily_sales)}.",
             "Then an unseasonal storm hits just as picking starts. A season's work is lying in the field.",

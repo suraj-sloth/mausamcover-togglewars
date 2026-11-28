@@ -28,6 +28,7 @@
   <h1>Rain cover that pays when a downpour ruins your day</h1>
   <p class="muted">No claim forms. If heavy rain hits, money comes to you automatically. Get a quote in three taps.</p>
 
+  {% if error %}<p class="note" role="alert">{{ error }}</p>{% endif %}
   <form class="card" method="post" action="/quote" id="f">
     <div class="step">STEP 1 OF 3</div>
     <p class="q">What do you do?</p>
@@ -47,9 +48,12 @@
         <label class="chip"><input type="radio" name="mela" value="{{ pk }}" {{ 'checked' if loop.first and loop.index0 == 0 and key == 'mela' }}>
           {{ pl.name }}{% if pl.crop %} · {{ pl.crop }}{% endif %}</label>
         {% endfor %}
+        <label class="chip"><input type="radio" name="mela" value="other"> 📍 Other area</label>
       </div>
     </div>
     {% endfor %}
+    <input id="other" name="other_place" class="hidden" maxlength="60" placeholder="Type your area, town or village"
+           style="margin-top:10px" aria-label="Your area, town or village">
 
     <div class="step">STEP 3 OF 3</div>
     {% for key, b in businesses.items() %}
@@ -84,6 +88,13 @@
   }
   f.querySelectorAll('input[name=business]').forEach(r => r.addEventListener('change', pick));
   f.querySelectorAll('.preset').forEach(btn => btn.addEventListener('click', () => { amt.value = btn.dataset.n; }));
+  const other = document.getElementById('other');
+  function otherBox() {
+    const on = !!f.querySelector('input[name=mela][value=other]:checked');
+    other.classList.toggle('hidden', !on); other.required = on; if (on) other.focus();
+  }
+  f.querySelectorAll('input[name=mela]').forEach(r => r.addEventListener('change', otherBox));
+  f.querySelectorAll('input[name=business]').forEach(r => r.addEventListener('change', otherBox));
   pick();
 </script>
 {% endblock %}

@@ -195,3 +195,27 @@ def telegram_updates(offset: int) -> tuple[int, list[tuple[dict, tuple[bytes, st
             audio = (data, voice.get("mime_type") or "audio/ogg")
         out.append((form, audio))
     return offset, out
+
+
+# ---------------------------------------------------------------- place lookup (Open-Meteo geocoding, no key)
+
+_geo_cache: dict[str, dict | None] = {}
+
+
+def geocode(name: str) -> dict | None:
+    """A typed area / town / village in India -> {"name", "lat", "lon"}, or None if not found."""
+    q = re.sub(r"[^\w\s,.-]", "", name).strip()[:60]
+    if len(q) < 2:
+        return None
+    if q.lower() not in _geo_cache:
+        try:
+            r = httpx.get("https://geocoding-api.open-meteo.com/v1/search", timeout=6,
+                          params={"name": q.split(",")[0], "count": 1, "countryCode": "IN", "language": "en"})
+            hit = next((h for h in r.json().get("results") or [] if h.get("country_code") == "IN"), None)
+            _geo_cache[q.lower()] = hit and {
+                "name": ", ".join(x for x in (hit["name"], hit.get("admin2") or hit.get("admin1")) if x)[:60],
+                "lat": round(hit["latitude"], 4), "lon": round(hit["longitude"], 4)}
+        except Exception as e:
+            log.warning("geocode failed: %s", e)
+            return None
+    return _geo_cache[q.lower()]
