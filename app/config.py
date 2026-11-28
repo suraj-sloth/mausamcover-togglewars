@@ -38,6 +38,10 @@ RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID")
 RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET")
 RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET")
 
+# Abuse protection
+OPS_PASSWORD = env("OPS_PASSWORD")                       # /ops login: user "ops", this password
+SARVAM_DAILY_CAP = int(env("SARVAM_DAILY_CAP", "1500"))  # Sarvam API calls per day (IST), per server process
+
 # Flagsmith
 FLAGSMITH_ENV_KEY = env("FLAGSMITH_ENV_KEY")
 

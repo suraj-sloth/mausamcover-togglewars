@@ -97,6 +97,15 @@ scripts/          Flagsmith setup (CLI), traffic simulator, integration check
 deploy/           systemd user service + Tailscale Funnel setup for a small Linux box
 ```
 
+## Abuse protection
+
+The demo is public, so nobody should be able to burn API credits or put fake events into the experiment
+([app/guard.py](app/guard.py)):
+- `/ops` is behind a password, and only the browser or chat that received a quote can accept it or ask about it.
+- Payments count only through a signed Razorpay (test) callback or webhook. WhatsApp webhooks need a valid Twilio signature.
+- Rate limits per IP (quotes, actions) and per Telegram chat (messages, voice notes up to 60 s), plus a daily cap on Sarvam calls.
+- A repeated "What does this mean?" on the same quote counts once.
+
 ## Limits (honest)
 
 - The prices and the sales index are synthetic. A real product needs a licensed insurer and IRDAI review.

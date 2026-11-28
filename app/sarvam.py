@@ -16,7 +16,7 @@ import tempfile
 
 import httpx
 
-from . import config
+from . import config, guard
 
 log = logging.getLogger("sarvam")
 BASE = "https://api.sarvam.ai"
@@ -29,6 +29,8 @@ def _headers():
 
 def _post(path: str, **kw) -> httpx.Response:
     """POST with one retry: the venue network resets connections now and then."""
+    if not guard.sarvam_spend():
+        raise RuntimeError("Sarvam daily budget reached (SARVAM_DAILY_CAP)")
     for attempt in range(3):
         try:
             r = httpx.post(f"{BASE}{path}", headers=_headers(), timeout=60, **kw)

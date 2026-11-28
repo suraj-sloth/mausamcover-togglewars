@@ -16,12 +16,12 @@ import threading
 import time
 import uuid
 
-from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import channels, config, db, engine, flags, quotes, sarvam
+from . import channels, config, db, engine, flags, guard, quotes, sarvam
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines include Telegram URLs, which carry the bot token
@@ -96,7 +96,7 @@ def accept(pid: str) -> str:
 def clarify(pid: str):
     """Guardrail metric: the person didn't understand the quote."""
     p = db.get_policy(pid)
-    if p:
+    if p and not any(e["kind"] == "asked_clarification" for e in db.events(pid, limit=200)):
         flags.track("asked_clarification", p["identity"])
         db.log_event(pid, "asked_clarification", {"style": p["style"]})
 
@@ -126,6 +126,7 @@ def home(request: Request):
 
 @app.post("/quote", response_class=HTMLResponse)
 def web_quote(request: Request, daily_sales: int = Form(...), mela: str = Form("commercial-street")):
+    guard.limit_ip(request, "quote", 15, 600)
     visitor = request.cookies.get(COOKIE) or uuid.uuid4().hex
     daily_sales = max(500, min(int(daily_sales), 500000))
     pid, q, ev = create_quote(identity_for("web", visitor), f"web:{visitor}", "web", "en-IN", daily_sales, mela)
@@ -136,16 +137,24 @@ def web_quote(request: Request, daily_sales: int = Form(...), mela: str = Form("
     return resp
 
 
+def _own_web_policy(pid: str, request: Request) -> dict:
+    """Only the browser that got the quote can accept it or ask about it, so nobody can fire events for others."""
+    guard.limit_ip(request, "act", 30, 600)
+    p = db.get_policy(pid)
+    if not p or p["identity"] != identity_for("web", request.cookies.get(COOKIE, "")):
+        raise HTTPException(404)
+    return p
+
+
 @app.post("/accept/{pid}")
-def web_accept(pid: str):
+def web_accept(pid: str, request: Request):
+    _own_web_policy(pid, request)
     return RedirectResponse(accept(pid), status_code=303)
 
 
 @app.post("/ask/{pid}", response_class=HTMLResponse)
 def web_ask(pid: str, request: Request):
-    p = db.get_policy(pid)
-    if not p:
-        raise HTTPException(404)
+    p = _own_web_policy(pid, request)
     clarify(pid)
     q = engine.Quote(**{k: v for k, v in p["quote"].items() if k != "total_premium"})
     return templates.TemplateResponse(request, "quote.html", {"pid": pid, "q": q, "copy": quotes.render(q, p["style"]),
@@ -165,6 +174,16 @@ def _telegram_poller():
             try:
                 offset, items = channels.telegram_updates(offset)
                 for form, audio in items:
+                    who = form["From"]
+                    if not guard.allow(f"tg:{who}", 15, 600) or not guard.allow("tg:all", 300, 3600) or \
+                            (audio and not guard.allow(f"tgvoice:{who}", 3, 600)):
+                        if guard.allow(f"tgwarn:{who}", 1, 600):
+                            channels.send_whatsapp(who, "You're sending messages very fast. Please wait a few "
+                                                        "minutes and try again.")
+                        continue
+                    if form.get("voice_too_long"):
+                        channels.send_whatsapp(who, "Please keep voice notes under a minute.")
+                        continue
                     if form["Body"].strip() == "/start":
                         channels.send_whatsapp(form["From"], "Namaskara! I'm MausamCover (hackathon demo). Tell me "
                                                "which mela your stall is at and how much you sell on a festive "
@@ -198,6 +217,9 @@ def handle_inbound(form: dict, audio: tuple[bytes, str] | None = None):
         cb = form.get("callback") or ""
         if cb.startswith(("accept:", "ask:")):
             kind, pid = cb.split(":", 1)
+            p = db.get_policy(pid)
+            if not p or p["identity"] != identity:
+                return
             return _chat_accept(to, pid) if kind == "accept" else _chat_ask(to, pid)
 
         last = db.latest_policy(identity)
@@ -265,6 +287,8 @@ def _chat_ask(to: str, pid: str):
 @app.post("/whatsapp")
 async def whatsapp_webhook(request: Request, bg: BackgroundTasks):
     form = dict(await request.form())
+    if not guard.twilio_valid(f"{config.PUBLIC_BASE_URL}/whatsapp", form, request.headers.get("X-Twilio-Signature", "")):
+        raise HTTPException(403, "bad signature")
     db.log_event(None, "chat.in", {"from": form.get("From"), "body": form.get("Body"), "channel": "whatsapp"})
     audio = None
     if int(form.get("NumMedia", 0) or 0) > 0 and "audio" in form.get("MediaContentType0", ""):
@@ -281,11 +305,15 @@ def simulated_pay_page(pid: str, request: Request):
     p = db.get_policy(pid)
     if not p:
         raise HTTPException(404)
-    return templates.TemplateResponse(request, "pay.html", {"p": p})
+    return templates.TemplateResponse(request, "pay.html", {"p": p, "simulated": not channels.razorpay_enabled()})
 
 
 @app.post("/pay/{pid}")
-def simulated_pay(pid: str):
+def simulated_pay(pid: str, request: Request):
+    """Fallback for running without Razorpay keys. With keys set, only a signed Razorpay callback activates."""
+    if channels.razorpay_enabled():
+        raise HTTPException(403, "Payments go through Razorpay (test mode).")
+    guard.limit_ip(request, "act", 30, 600)
     activate(pid, "simulated UPI (no Razorpay keys)")
     return RedirectResponse(f"/pay/{pid}", status_code=303)
 
@@ -299,7 +327,8 @@ def razorpay_callback(pid: str, request: Request):
     if config.RAZORPAY_KEY_SECRET and hmac.compare_digest(sig, qp.get("razorpay_signature", "")) \
             and qp.get("razorpay_payment_link_status") == "paid":
         activate(pid, "razorpay test (callback)")
-    return templates.TemplateResponse(request, "pay.html", {"p": db.get_policy(pid)})
+    return templates.TemplateResponse(request, "pay.html", {"p": db.get_policy(pid),
+                                                            "simulated": not channels.razorpay_enabled()})
 
 
 @app.post("/razorpay/webhook")
@@ -318,7 +347,7 @@ async def razorpay_webhook(request: Request):
 # ---------------------------------------------------------------- settlement scenarios (demo)
 
 
-@app.post("/ops/scenario/{pid}/{scenario}")
+@app.post("/ops/scenario/{pid}/{scenario}", dependencies=[Depends(guard.require_ops)])
 def ops_scenario(pid: str, scenario: str):
     p = db.get_policy(pid)
     if not p or p["status"] != "active" or scenario not in engine.SCENARIOS:
@@ -333,7 +362,7 @@ def ops_scenario(pid: str, scenario: str):
     return RedirectResponse("/ops", status_code=303)
 
 
-@app.post("/ops/activate/{pid}")
+@app.post("/ops/activate/{pid}", dependencies=[Depends(guard.require_ops)])
 def ops_activate(pid: str):
     activate(pid, "operator (simulated payment)")
     return RedirectResponse("/ops", status_code=303)
@@ -356,12 +385,12 @@ def console_ctx(request: Request) -> dict:
     }
 
 
-@app.get("/ops", response_class=HTMLResponse)
+@app.get("/ops", response_class=HTMLResponse, dependencies=[Depends(guard.require_ops)])
 def console(request: Request):
     return templates.TemplateResponse(request, "ops.html", console_ctx(request))
 
 
-@app.get("/ops/live", response_class=HTMLResponse)
+@app.get("/ops/live", response_class=HTMLResponse, dependencies=[Depends(guard.require_ops)])
 def console_live(request: Request):
     return templates.TemplateResponse(request, "_ops_live.html", console_ctx(request))
 

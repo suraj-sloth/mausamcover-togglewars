@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import logging
 
 import httpx
@@ -104,13 +105,15 @@ def create_payment_link(policy_id: str, amount_inr: int, phone: str, description
     if not razorpay_enabled():
         return {"url": f"{config.PUBLIC_BASE_URL}/pay/{policy_id}", "id": None, "mode": "simulated"}
     contact = phone.removeprefix("whatsapp:")
+    # Web and Telegram visitors have no phone number; Razorpay links work without a customer contact.
+    customer = {"contact": contact} if re.fullmatch(r"\+?\d{8,14}", contact) else {}
     r = httpx.post("https://api.razorpay.com/v1/payment_links", timeout=20,
                    auth=(config.RAZORPAY_KEY_ID, config.RAZORPAY_KEY_SECRET),
                    json={
                        "amount": int(amount_inr) * 100, "currency": "INR",
                        "description": description[:2000],
                        "reference_id": policy_id,
-                       "customer": {"contact": contact},
+                       **({"customer": customer} if customer else {}),
                        "notify": {"sms": False, "email": False},
                        "notes": {"policy_id": policy_id, "mode": "TEST - hackathon simulation"},
                        "callback_url": f"{config.PUBLIC_BASE_URL}/paid/{policy_id}",
@@ -177,7 +180,9 @@ def telegram_updates(offset: int) -> tuple[int, list[tuple[dict, tuple[bytes, st
         form = {"From": f"telegram:{m['chat']['id']}", "Body": m.get("text") or m.get("caption") or ""}
         audio = None
         voice = m.get("voice") or m.get("audio")
-        if voice:
+        if voice and (voice.get("duration", 0) > 60 or voice.get("file_size", 0) > 2_000_000):
+            form["voice_too_long"] = True
+        elif voice:
             f = httpx.get(f"{TG}/bot{config.TELEGRAM_BOT_TOKEN}/getFile", params={"file_id": voice["file_id"]},
                           timeout=20).json()["result"]
             data = httpx.get(f"{TG}/file/bot{config.TELEGRAM_BOT_TOKEN}/{f['file_path']}", timeout=30).content
