@@ -30,12 +30,43 @@ don't take it.
 | **Secondary** | `premium_paid`: completes the Razorpay test-mode UPI payment (value = premium in ₹). |
 | **Guardrail** | `asked_clarification`: taps **What does this mean?** We want this to go *down*. A story that confuses people isn't a win. Counted once per quote. |
 | **Identity** | One per person, shared by flags, exposures and conversions: `web-<cookie>`, or `te-<sha256(chat id)>` on Telegram. Raw phone numbers and chat ids never reach Flagsmith. |
-| **Experiments** | **v2 (id 1810)** is the experiment reported below: all three business types. The first one (id 622, festive stalls only) was used to test the event plumbing with 20 synthetic visitors and was completed serving `control`. |
+| **Experiments** | **v3 (id 1826)** is the experiment reported below: all three business types. 622 (festive stalls only) tested the event plumbing; 1810 was spoiled by Sarvam rate limits. Both were completed serving `control`. |
 
 ### Results
 
-_To be filled in from the Flagsmith results page before submission: lift, credible interval and win probability for
-each metric, real and simulated traffic shown separately._
+**Experiment v3 (Flagsmith id 1826), 400 simulated visitors** (190 policy terms, 210 story), Sun 29 Nov 2026.
+Numbers from Flagsmith's Bayesian results (relative lift of story over policy terms, 95% credible interval):
+
+| Metric | Policy terms | Story | Lift | 95% interval | Chance story is better |
+|---|---|---|---|---|---|
+| **`quote_accepted`** (primary) | 49.5% (94/190) | 56.2% (118/210) | **+13.6%** | −7.7% to +34.9% | **89.4%** |
+| `premium_paid` (secondary) | 15.8% (30/190) | 17.1% (36/210) | +8.6% | −40% to +57% | 63.6% |
+| **`asked_clarification`** (guardrail, lower is better) | 57.4% (109/190) | 41.4% (87/210) | **−27.8%** | −42% to −13% | **99.99%** |
+
+By business type (local `/ops` mirror, accepted / shown):
+
+| Business | Policy terms | Story |
+|---|---|---|
+| 🪔 Festive mela stall | 48% (32/67) | 62% (42/68) |
+| 🍢 Street food / weekend market | 29% (16/56) | 32% (21/66) |
+| 🌾 Farmer at harvest | 69% (46/67) | 72% (55/76) |
+
+**What it says:**
+- **The guardrail result is clear:** people shown the story asked "What does this mean?" about a quarter less often.
+  The story is easier to understand, which is the mechanism the hypothesis is about.
+- **Acceptance leans towards the story (89% chance it's better) but isn't conclusive.** The interval still includes
+  zero, and payment shows no clear difference. By our own bar (95%), we would **not ship on acceptance alone yet**.
+- The story helped most for mela stalls and barely moved street-food vendors.
+
+**Caveats:**
+- **This is a simulated panel, not a market.** Each visitor is Sarvam's chat model playing a persona and reading
+  the exact text its arm renders (see Traffic). It shows how the copy reads to varied personas; it is not evidence
+  of how real people behave.
+- **Real traffic in v3: 0 people so far.** Real quotes are counted separately on `/ops` and will be added here.
+- To confirm the acceptance lift with real people at this effect size, we'd need roughly 700 per arm: about a week
+  at one mela.
+- Earlier experiments: 622 (event plumbing, 20 synthetic visitors) and 1810 (a panel run where Sarvam rate limits
+  broke ~300 visits after exposure was sent; completed and replaced by v3). Both were completed serving `control`.
 
 ## How Flagsmith is used
 
