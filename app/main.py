@@ -61,10 +61,13 @@ def identity_for(channel: str, raw: str) -> str:
 # ---------------------------------------------------------------- quoting (shared by web + chat)
 
 
-def create_quote(identity: str, phone: str, channel: str, language: str, daily_sales: int, mela: str):
+def create_quote(identity: str, phone: str, channel: str, language: str, amount: int, place: str,
+                 business: str = "mela"):
     """Evaluate flags once, price the quote, store it. Exposure is recorded by the caller when it is shown."""
-    ev = flags.evaluate(identity, mela)
-    q = engine.make_quote(daily_sales, mela, ev.enabled["basis_gap_cover"], ev.cfg)
+    business, _ = engine.business(business)
+    place, _ = engine.place(business, place)
+    ev = flags.evaluate(identity, place, business)
+    q = engine.make_quote(amount, place, ev.enabled["basis_gap_cover"], ev.cfg, business)
     pid = "MC-" + uuid.uuid4().hex[:8].upper()
     db.save_policy(pid, phone, language, q.terms(), q.terms_hash(), "quoted", "", identity, ev.style,
                    ev.in_experiment, channel)
@@ -110,7 +113,12 @@ def activate(pid: str, how: str):
     flags.track("premium_paid", p["identity"], value=premium)
     db.log_event(pid, "premium_paid", {"how": how, "amount": premium, "style": p["style"], "test_mode": True})
     channels.send_whatsapp(p["phone"], f"Policy {pid} is active (TEST payment, simulation). We'll watch the rain at "
-                                       f"{p['quote']['mela_name']} every evening, 4 to 10 PM.")
+                                       f"{p['quote']['mela_name']} every covered {p['quote'].get('unit', 'evening')}, "
+                                       f"{p['quote']['window']} IST.")
+
+
+def stored_quote(p: dict) -> engine.Quote:
+    return engine.Quote(**{k: v for k, v in p["quote"].items() if k != "total_premium"})
 
 
 # ---------------------------------------------------------------- web (public quote page)
@@ -118,18 +126,19 @@ def activate(pid: str, how: str):
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
-    resp = templates.TemplateResponse(request, "home.html", {"melas": engine.MELAS})
+    resp = templates.TemplateResponse(request, "home.html", {"businesses": engine.BUSINESSES})
     if not request.cookies.get(COOKIE):
         resp.set_cookie(COOKIE, uuid.uuid4().hex, max_age=60 * 60 * 24 * 30, samesite="lax")
     return resp
 
 
 @app.post("/quote", response_class=HTMLResponse)
-def web_quote(request: Request, daily_sales: int = Form(...), mela: str = Form("commercial-street")):
+def web_quote(request: Request, daily_sales: int = Form(...), mela: str = Form(""), business: str = Form("mela")):
     guard.limit_ip(request, "quote", 15, 600)
     visitor = request.cookies.get(COOKIE) or uuid.uuid4().hex
-    daily_sales = max(500, min(int(daily_sales), 500000))
-    pid, q, ev = create_quote(identity_for("web", visitor), f"web:{visitor}", "web", "en-IN", daily_sales, mela)
+    daily_sales = max(500, min(int(daily_sales), 5_000_000))
+    pid, q, ev = create_quote(identity_for("web", visitor), f"web:{visitor}", "web", "en-IN", daily_sales, mela,
+                              business)
     shown(pid, ev)
     resp = templates.TemplateResponse(request, "quote.html",
                                       {"pid": pid, "q": q, "copy": quotes.render(q, ev.style), "clarify": None})
@@ -156,9 +165,9 @@ def web_accept(pid: str, request: Request):
 def web_ask(pid: str, request: Request):
     p = _own_web_policy(pid, request)
     clarify(pid)
-    q = engine.Quote(**{k: v for k, v in p["quote"].items() if k != "total_premium"})
+    q = stored_quote(p)
     return templates.TemplateResponse(request, "quote.html", {"pid": pid, "q": q, "copy": quotes.render(q, p["style"]),
-                                                              "clarify": quotes.CLARIFY})
+                                                              "clarify": quotes.clarify(q)})
 
 
 # ---------------------------------------------------------------- Telegram / WhatsApp
@@ -184,11 +193,6 @@ def _telegram_poller():
                     if form.get("voice_too_long"):
                         channels.send_whatsapp(who, "Please keep voice notes under a minute.")
                         continue
-                    if form["Body"].strip() == "/start":
-                        channels.send_whatsapp(form["From"], "Namaskara! I'm MausamCover (hackathon demo). Tell me "
-                                               "which mela your stall is at and how much you sell on a festive "
-                                               "evening. A voice note in Kannada or Hindi works too.")
-                        continue
                     if not form.get("callback"):
                         db.log_event(None, "chat.in", {"from": form["From"], "body": form["Body"],
                                                        "media": 1 if audio else 0, "channel": "telegram"})
@@ -207,6 +211,63 @@ YES = re.compile(r"^\s*(yes|y|ok|haan|ha|han|houdu|hoon|cover me|buy)\b", re.I)
 ASK = re.compile(r"(what|how|mean|samajh|artha|explain|\?)", re.I)
 
 
+# Guided chat: what you do -> where -> how much -> quote. Each step is buttons; typing or a voice note works too.
+CHAT: dict[str, dict] = {}  # chat -> {"business", "place"} while a quote is being set up (in memory)
+PLACE_Q = {"mela": "Which mela is your stall at?", "street": "Where is your stall?", "farm": "Where is your farm?"}
+
+
+def _ask_business(to: str, intro: str = ""):
+    CHAT[to] = {}
+    channels.send_whatsapp(to, (intro + "\n\n" if intro else "") + "What do you do? Tap one, or tell me in a "
+                           "voice note (Kannada, Hindi or English).",
+                           buttons=[(f"{b['emoji']} {b['label']}", f"b:{k}") for k, b in engine.BUSINESSES.items()])
+
+
+def _ask_place(to: str, bkey: str):
+    CHAT[to] = {"business": bkey}
+    places = engine.BUSINESSES[bkey]["places"]
+    channels.send_whatsapp(to, PLACE_Q[bkey], buttons=[
+        (pl["name"] + (f" ({pl['crop']})" if pl.get("crop") else ""), f"p:{bkey}:{k}") for k, pl in places.items()])
+
+
+def _ask_amount(to: str, bkey: str, pkey: str):
+    CHAT[to] = {"business": bkey, "place": pkey}
+    b = engine.BUSINESSES[bkey]
+    channels.send_whatsapp(to, f"{b['amount_q']} Tap one, or type the amount in rupees.",
+                           buttons=[(quotes.inr(n), f"a:{bkey}:{pkey}:{n}") for n in b["amount_presets"]])
+
+
+def _send_quote(to: str, identity: str, channel: str, language: str, amount: int, bkey: str, pkey: str):
+    CHAT.pop(to, None)
+    pid, q, ev = create_quote(identity, to, channel, language, max(500, min(int(amount), 5_000_000)), pkey, bkey)
+    msg = quotes.as_text(q, ev.style)
+    if sarvam.enabled() and language != "en-IN":
+        try:
+            msg = sarvam.translate(msg, language)
+        except Exception as e:
+            log.warning("translate failed: %s", e)
+    channels.send_whatsapp(to, msg, buttons=[("✅ Cover me", f"accept:{pid}"),
+                                             ("❓ What does this mean?", f"ask:{pid}")])
+    shown(pid, ev)
+    if ev.enabled["voice_reply"] and sarvam.enabled():
+        try:
+            wav = sarvam.tts(msg, language)
+            (config.MEDIA_DIR / f"{pid}.wav").write_bytes(wav)
+            channels.send_whatsapp(to, "", f"{config.PUBLIC_BASE_URL}/media/{pid}.wav")
+        except Exception as e:
+            log.warning("tts failed: %s", e)
+
+
+def _amount_in(text: str) -> int | None:
+    t = text.lower().replace(",", "")
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(lakh|lac|l\b|k\b|thousand|hazaar|hajar|sāvira|saavira)?", t)
+    if not m:
+        return None
+    n = float(m.group(1)) * {"lakh": 1e5, "lac": 1e5, "l": 1e5, "k": 1e3, "thousand": 1e3, "hazaar": 1e3,
+                              "hajar": 1e3, "sāvira": 1e3, "saavira": 1e3}.get(m.group(2) or "", 1)
+    return int(n) if n >= 100 else None
+
+
 def handle_inbound(form: dict, audio: tuple[bytes, str] | None = None):
     to = form.get("From", "whatsapp:demo")
     channel = "telegram" if to.startswith("telegram:") else "whatsapp"
@@ -221,15 +282,27 @@ def handle_inbound(form: dict, audio: tuple[bytes, str] | None = None):
             if not p or p["identity"] != identity:
                 return
             return _chat_accept(to, pid) if kind == "accept" else _chat_ask(to, pid)
+        parts = cb.split(":")
+        if parts[0] == "b" and len(parts) == 2 and parts[1] in engine.BUSINESSES:
+            return _ask_place(to, parts[1])
+        if parts[0] == "p" and len(parts) == 3 and parts[1] in engine.BUSINESSES:
+            return _ask_amount(to, parts[1], engine.place(parts[1], parts[2])[0])
+        if parts[0] == "a" and len(parts) == 4 and parts[1] in engine.BUSINESSES and parts[3].isdigit():
+            return _send_quote(to, identity, channel, language, int(parts[3]), parts[1], parts[2])
+        if cb:
+            return
+        if text.lower() in ("/start", "start", "hi", "hello", "namaskara", "namaste"):
+            return _ask_business(to, "Namaskara! I'm MausamCover (hackathon demo): rain cover that pays "
+                                     "automatically when a heavy downpour ruins your day.")
 
         last = db.latest_policy(identity)
-        if last and last["status"] == "quoted" and text:
+        if last and last["status"] == "quoted" and text and to not in CHAT:
             if YES.match(text):
                 return _chat_accept(to, last["id"])
             if ASK.search(text) and not re.search(r"\d{3,}", text):
                 return _chat_ask(to, last["id"])
 
-        ev0 = flags.evaluate(identity, "commercial-street")
+        ev0 = flags.evaluate(identity, "", "mela")
         if audio:
             if not ev0.enabled["voice_intake"]:
                 channels.send_whatsapp(to, "Voice notes are paused right now, please type your message.")
@@ -240,34 +313,24 @@ def handle_inbound(form: dict, audio: tuple[bytes, str] | None = None):
                 db.log_event(None, "sarvam.stt", {"from": to, **stt})
                 channels.send_whatsapp(to, f"(heard: {text})")
 
-        fields = sarvam.extract(text) if sarvam.enabled() else {}
-        if not fields.get("daily_sales_inr"):
-            m = re.search(r"(\d[\d,]{2,})", text)
-            fields["daily_sales_inr"] = int(m.group(1).replace(",", "")) if m else None
-        if not fields.get("daily_sales_inr"):
-            channels.send_whatsapp(to, "Which mela is your stall at, and how much do you usually sell on a festive "
-                                       "evening (in rupees)? You can send a voice note.")
-            return
+        state = CHAT.get(to, {})
+        amount = _amount_in(text)
+        if state.get("business") and state.get("place") and amount:  # answered the "how much?" step by typing
+            return _send_quote(to, identity, channel, language, amount, state["business"], state["place"])
 
-        pid, q, ev = create_quote(identity, to, channel, language, int(fields["daily_sales_inr"]),
-                                  fields.get("mela") or "commercial-street")
-        msg = quotes.as_text(q, ev.style)
-        if sarvam.enabled() and language != "en-IN":
-            try:
-                msg = sarvam.translate(msg, language)
-            except Exception as e:
-                log.warning("translate failed: %s", e)
-        channels.send_whatsapp(to, msg, buttons=[("✅ Cover me", f"accept:{pid}"),
-                                                 ("❓ What does this mean?", f"ask:{pid}")])
-        shown(pid, ev)
-
-        if ev.enabled["voice_reply"] and sarvam.enabled():
-            try:
-                wav = sarvam.tts(msg, language)
-                (config.MEDIA_DIR / f"{pid}.wav").write_bytes(wav)
-                channels.send_whatsapp(to, "", f"{config.PUBLIC_BASE_URL}/media/{pid}.wav")
-            except Exception as e:
-                log.warning("tts failed: %s", e)
+        fields = sarvam.extract(text) if sarvam.enabled() and text else {}
+        bkey = fields.get("business") if fields.get("business") in engine.BUSINESSES else state.get("business")
+        pkey = fields.get("place") or state.get("place")
+        if bkey and pkey not in engine.BUSINESSES[bkey]["places"]:
+            pkey = None
+        amount = fields.get("amount_inr") or amount
+        if not bkey:
+            return _ask_business(to)
+        if not pkey:
+            return _ask_place(to, bkey)
+        if not amount:
+            return _ask_amount(to, bkey, pkey)
+        return _send_quote(to, identity, channel, language, int(amount), bkey, pkey)
     except Exception as e:
         log.exception("inbound failed")
         db.log_event(None, "error", {"from": to, "error": str(e)[:300]})
@@ -281,7 +344,8 @@ def _chat_accept(to: str, pid: str):
 
 def _chat_ask(to: str, pid: str):
     clarify(pid)
-    channels.send_whatsapp(to, quotes.CLARIFY, buttons=[("✅ Cover me", f"accept:{pid}")])
+    channels.send_whatsapp(to, quotes.clarify(stored_quote(db.get_policy(pid))),
+                           buttons=[("✅ Cover me", f"accept:{pid}")])
 
 
 @app.post("/whatsapp")
@@ -352,7 +416,7 @@ def ops_scenario(pid: str, scenario: str):
     p = db.get_policy(pid)
     if not p or p["status"] != "active" or scenario not in engine.SCENARIOS:
         raise HTTPException(400, "policy must be active; scenario A/B/C")
-    q = engine.Quote(**{k: v for k, v in p["quote"].items() if k != "total_premium"})
+    q = stored_quote(p)
     s = engine.settle(q, scenario)
     db.log_event(pid, "settled", {"scenario": scenario, "layer1_paid": s.layer1_paid,
                                   "layer2_paid": s.layer2_paid, "explanation": s.explanation})
@@ -373,9 +437,11 @@ def ops_activate(pid: str):
 
 def console_ctx(request: Request) -> dict:
     include_sim = request.query_params.get("sim", "1") == "1"
-    ev = flags.evaluate("ops-console", "commercial-street")
+    ev = flags.evaluate("ops-console", "commercial-street", "mela")
     return {
-        "tally": db.tally(include_sim), "include_sim": include_sim,
+        "tally": db.tally(include_sim, config.EXPERIMENT_SINCE), "include_sim": include_sim,
+        "business_labels": {k: f"{b['emoji']} {b['label']}" for k, b in engine.BUSINESSES.items()},
+        "sarvam_used": guard.sarvam_used(), "sarvam_cap": config.SARVAM_DAILY_CAP,
         "policies": db.list_policies(), "events": db.events(limit=80), "scenarios": engine.SCENARIOS,
         "experiment_url": config.FLAGSMITH_EXPERIMENT_URL, "flags_console": ev.summary(),
         "integrations": {

@@ -47,6 +47,8 @@ FLAGSMITH_ENV_KEY = env("FLAGSMITH_ENV_KEY")
 
 # Link to the running experiment in the Flagsmith dashboard (shown on /ops)
 FLAGSMITH_EXPERIMENT_URL = env("FLAGSMITH_EXPERIMENT_URL")
+# /ops counts only quotes created after this time (Unix seconds): the start of the current experiment
+EXPERIMENT_SINCE = float(env("EXPERIMENT_SINCE", "0") or 0)
 
 if RAZORPAY_KEY_ID and not RAZORPAY_KEY_ID.startswith("rzp_test_"):
     raise SystemExit("Refusing to start: RAZORPAY_KEY_ID must be a TEST key (rzp_test_...).")

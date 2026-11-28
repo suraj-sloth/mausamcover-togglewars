@@ -82,33 +82,40 @@ def events(pid: str | None = None, limit: int = 60) -> list[dict]:
     return [{**dict(r), "detail": json.loads(r["detail_json"])} for r in rows]
 
 
-def tally(include_sim: bool) -> dict:
+def tally(include_sim: bool, since: float = 0.0) -> dict:
     """Local mirror of the experiment, per arm: people shown a quote, and how many of them converted.
-    Counted per identity (first arm seen), like Flagsmith does. Flagsmith's results page is the source of truth."""
-    where = "" if include_sim else "WHERE p.channel != 'sim'"
+    Counted per identity (first arm seen), like Flagsmith does. Flagsmith's results page is the source of truth.
+    -> {"control": {...}, "story": {...}, "by_business": {business: {"control": {...}, "story": {...}}}}"""
+    where = "WHERE p.created_at >= ?" + ("" if include_sim else " AND p.channel != 'sim'")
     sql = f"""
     WITH first AS (
       -- SQLite: bare columns come from the row holding MIN(created_at)
-      SELECT identity, style, channel, MIN(created_at) FROM policies p {where} GROUP BY identity
+      SELECT identity, style, channel, COALESCE(json_extract(quote_json, '$.business'), 'mela') AS business,
+             MIN(created_at) FROM policies p {where} GROUP BY identity
     ), conv AS (
       SELECT p.identity,
              MAX(e.kind = 'quote_accepted') AS accepted,
              MAX(e.kind = 'premium_paid') AS paid,
              MAX(e.kind = 'asked_clarification') AS asked
-      FROM events e JOIN policies p ON p.id = e.policy_id GROUP BY p.identity
+      FROM events e JOIN policies p ON p.id = e.policy_id WHERE p.created_at >= ? GROUP BY p.identity
     )
-    SELECT f.style, COUNT(*) AS shown, COALESCE(SUM(c.accepted),0) AS accepted,
+    SELECT f.business, f.style, COUNT(*) AS shown, COALESCE(SUM(c.accepted),0) AS accepted,
            COALESCE(SUM(c.paid),0) AS paid, COALESCE(SUM(c.asked),0) AS asked
-    FROM first f LEFT JOIN conv c ON c.identity = f.identity GROUP BY f.style
+    FROM first f LEFT JOIN conv c ON c.identity = f.identity GROUP BY f.business, f.style
     """
     with conn() as c:
-        rows = {r["style"]: dict(r) for r in c.execute(sql)}
-    out = {}
-    for s in ("control", "story"):
-        r = rows.get(s, {"shown": 0, "accepted": 0, "paid": 0, "asked": 0})
-        n = r["shown"] or 0
-        out[s] = {**r, "accept_rate": (r["accepted"] / n) if n else None,
-                  "paid_rate": (r["paid"] / n) if n else None, "ask_rate": (r["asked"] / n) if n else None}
+        rows = [dict(r) for r in c.execute(sql, (since, since))]
+
+    def arm(rs: list[dict]) -> dict:
+        r = {k: sum(x[k] for x in rs) for k in ("shown", "accepted", "paid", "asked")}
+        n = r["shown"]
+        return {**r, "accept_rate": (r["accepted"] / n) if n else None,
+                "paid_rate": (r["paid"] / n) if n else None, "ask_rate": (r["asked"] / n) if n else None}
+
+    out = {s: arm([r for r in rows if r["style"] == s]) for s in ("control", "story")}
+    out["by_business"] = {b: {s: arm([r for r in rows if r["style"] == s and r["business"] == b])
+                              for s in ("control", "story")}
+                          for b in sorted({r["business"] for r in rows})}
     return out
 
 

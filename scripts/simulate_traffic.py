@@ -1,4 +1,4 @@
-"""Synthetic stall-owner panel for the quote_style experiment.
+"""Synthetic panel (mela stall owners, street-food vendors, farmers) for the quote_style experiment.
 
 Each simulated visitor is a fresh Flagsmith identity (sim-<id>). The script goes through the same steps as
 the real app:
@@ -31,32 +31,63 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import db, engine, flags, quotes, sarvam  # noqa: E402
 
-GOODS = ["clay diyas and lamps", "sweets and namkeen", "festive clothes", "toys and balloons", "rangoli colours",
-         "chaat and snacks", "brass puja items", "bangles and jewellery", "paper lanterns", "dry fruits gift boxes"]
+GOODS = {
+    "mela": ["clay diyas and lamps", "sweets and namkeen", "festive clothes", "toys and balloons", "rangoli colours",
+             "brass puja items", "bangles and jewellery", "paper lanterns", "dry fruits gift boxes"],
+    "street": ["pani puri", "dosa from a tawa cart", "momos", "chaat", "roasted corn and peanuts", "fresh juice",
+               "egg rice and noodles", "bajji and bonda"],
+}
 SCHOOL = ["no formal schooling", "studied till 5th", "studied till 10th", "finished 12th", "a college graduate"]
-INSURANCE = ["has never bought any insurance", "has an LIC policy an agent sold to family",
-             "once had a crop/shop claim rejected and distrusts insurers", "has health insurance through a scheme",
-             "bought phone insurance once and never used it"]
-CUSHION = ["no savings, borrowed stock money from a moneylender", "a small cushion that lasts a week or two",
-           "comfortable savings"]
+INSURANCE = {
+    "shop": ["has never bought any insurance", "has an LIC policy an agent sold to family",
+             "once had a shop claim rejected and distrusts insurers", "has health insurance through a scheme",
+             "bought phone insurance once and never used it"],
+    "farm": ["has never insured a crop", "enrolled in the government crop scheme once and the claim took 8 months",
+             "had a crop claim rejected after a field survey and distrusts insurers",
+             "has an LIC policy an agent sold to family", "insures the crop every season through the bank loan"],
+}
+CUSHION = {
+    "shop": ["no savings, borrowed stock money from a moneylender", "a small cushion that lasts a week or two",
+             "comfortable savings"],
+    "farm": ["owes the cooperative society for seeds and fertiliser", "has a crop loan on a Kisan Credit Card",
+             "has some savings from last season"],
+}
 LANG = ["mostly reads Kannada, slow in English", "reads Hindi, basic English", "comfortable reading English"]
-RAIN = ["lost two evenings to rain last Diwali", "has never had a bad rain evening at the mela",
-        "remembers the 2022 cloudburst that emptied the market"]
+RAIN = {
+    "mela": ["lost two evenings to rain last Diwali", "has never had a bad rain evening at the mela",
+             "remembers the 2022 cloudburst that emptied the market"],
+    "street": ["lost three weekend nights to rain last monsoon", "rarely loses a night to rain",
+               "had the cart flooded once and lost the stock"],
+    "farm": ["lost half a harvest to unseasonal rain three years ago", "has never lost a harvest to rain",
+             "watched a neighbour's crop rot in the field after a November storm"],
+}
 
 
 def persona(rng: random.Random) -> dict:
+    bkey = rng.choice(list(engine.BUSINESSES))
+    b = engine.BUSINESSES[bkey]
+    kind = "farm" if bkey == "farm" else "shop"
     return {
-        "goods": rng.choice(GOODS), "school": rng.choice(SCHOOL), "insurance": rng.choice(INSURANCE),
-        "cushion": rng.choice(CUSHION), "reading": rng.choice(LANG), "rain": rng.choice(RAIN),
-        "years": rng.randint(1, 25), "daily_sales": rng.choice([3000, 4500, 6000, 8000, 10000, 12000, 15000, 20000]),
-        "mela": rng.choice(list(engine.MELAS)),
+        "business": bkey, "place": rng.choice(list(b["places"])),
+        "goods": rng.choice(GOODS.get(bkey, [""])), "acres": rng.choice([1, 2, 2, 3, 5, 8]),
+        "school": rng.choice(SCHOOL), "insurance": rng.choice(INSURANCE[kind]),
+        "cushion": rng.choice(CUSHION[kind]), "reading": rng.choice(LANG), "rain": rng.choice(RAIN[bkey]),
+        "years": rng.randint(1, 25), "amount": rng.choice(b["amount_presets"]),
     }
 
 
 def describe(p: dict) -> str:
-    return (f"You run a stall selling {p['goods']} at a Bengaluru Diwali mela, for {p['years']} years. "
-            f"You take about ₹{p['daily_sales']} on a good festive evening. You {p['school'].replace('a college', 'are a college')} "
-            f"and {p['reading']}. You {p['insurance']}. Money: {p['cushion']}. You {p['rain']}. "
+    pl = engine.BUSINESSES[p["business"]]["places"][p["place"]]
+    who = {
+        "mela": f"You run a stall selling {p['goods']} at {pl['name']}, a Bengaluru Diwali mela, for {p['years']} "
+                f"years. You take about ₹{p['amount']} on a good festive evening.",
+        "street": f"You run a street-food stall selling {p['goods']} at {pl['name']} in Bengaluru, mostly on weekend "
+                  f"nights, for {p['years']} years. You take about ₹{p['amount']} on a good night.",
+        "farm": f"You farm {p['acres']} acres of {pl.get('crop', 'crops')} near {pl['name']}, Karnataka, for "
+                f"{p['years']} years. This harvest is worth about ₹{p['amount']}.",
+    }[p["business"]]
+    school = p["school"].replace("a college", "are a college")
+    return (f"{who} You {school} and {p['reading']}. You {p['insurance']}. Money: {p['cushion']}. You {p['rain']}. "
             "You are busy and practical; most offers you get on your phone you ignore.")
 
 
@@ -89,8 +120,8 @@ def visit(i: int, mode: str, seed: int) -> dict:
     decide = (lambda msg, opts: llm_decide(p, msg, opts)) if mode == "llm" else \
              (lambda msg, opts: heuristic_decide(p, msg, opts, rng))
 
-    ev = flags.evaluate(ident, p["mela"])
-    q = engine.make_quote(p["daily_sales"], p["mela"], ev.enabled["basis_gap_cover"], ev.cfg)
+    ev = flags.evaluate(ident, p["place"], p["business"])
+    q = engine.make_quote(p["amount"], p["place"], ev.enabled["basis_gap_cover"], ev.cfg, p["business"])
     pid = "SIM-" + uuid.uuid4().hex[:8].upper()
     db.save_policy(pid, ident, "en-IN", q.terms(), q.terms_hash(), "quoted", "", ident, ev.style,
                    ev.in_experiment, "sim")
@@ -103,19 +134,19 @@ def visit(i: int, mode: str, seed: int) -> dict:
     if asked:
         flags.track("asked_clarification", ident)
         db.log_event(pid, "asked_clarification", {"style": ev.style, "why": why})
-        choice, why = decide(text + "\n\nYou asked what it means. Reply:\n" + quotes.CLARIFY, ["ACCEPT", "IGNORE"])
+        choice, why = decide(text + "\n\nYou asked what it means. Reply:\n" + quotes.clarify(q), ["ACCEPT", "IGNORE"])
     paid = False
     if choice == "ACCEPT":
         flags.track("quote_accepted", ident)
         db.log_event(pid, "quote_accepted", {"style": ev.style, "why": why})
         pay_choice, _ = decide(f"Payment page: pay {quotes.inr(q.total_premium)} by UPI now to start your cover for "
-                               f"{q.covered_days} festive evenings.", ["PAY", "LEAVE"])
+                               f"{q.covered_days} covered {q.unit}s at {q.mela_name}.", ["PAY", "LEAVE"])
         if pay_choice == "PAY":
             paid = True
             flags.track("premium_paid", ident, value=q.total_premium)
             db.log_event(pid, "premium_paid", {"style": ev.style, "amount": q.total_premium, "simulated": True})
     db.set_status(pid, "active" if paid else ("accepted" if choice == "ACCEPT" else "quoted"))
-    return {"style": ev.style, "in_exp": ev.in_experiment, "choice": choice, "asked": asked, "paid": paid, "why": why}
+    return {"business": p["business"], "style": ev.style, "in_exp": ev.in_experiment, "choice": choice, "asked": asked, "paid": paid, "why": why}
 
 
 def main():
@@ -127,7 +158,7 @@ def main():
     a = ap.parse_args()
     db.init()
     print(f"simulating {a.n} visitors, mode={a.mode}, seed={a.seed}")
-    if not flags.evaluate("sim-probe", "commercial-street").in_experiment:
+    if not flags.evaluate("sim-probe", "commercial-street", "mela").in_experiment:
         print("WARNING: identities are not enrolled in a running experiment; Flagsmith will record no exposures.")
 
     rows = []
@@ -140,12 +171,14 @@ def main():
             if n % 25 == 0:
                 print(f"  {n}/{a.n}")
 
-    for s in flags.STYLES:
-        rs = [r for r in rows if r["style"] == s]
-        if rs:
-            acc = sum(r["choice"] == "ACCEPT" for r in rs)
-            print(f"{s:8s} shown={len(rs):4d} accepted={acc:3d} ({acc / len(rs):.1%}) "
-                  f"asked={sum(r['asked'] for r in rs):3d} paid={sum(r['paid'] for r in rs):3d}")
+    for b in [None, *engine.BUSINESSES]:
+        print("all businesses" if b is None else f"  {b}:")
+        for s in flags.STYLES:
+            rs = [r for r in rows if r["style"] == s and (b is None or r["business"] == b)]
+            if rs:
+                acc = sum(r["choice"] == "ACCEPT" for r in rs)
+                print(f"    {s:8s} shown={len(rs):4d} accepted={acc:3d} ({acc / len(rs):.1%}) "
+                      f"asked={sum(r['asked'] for r in rs):3d} paid={sum(r['paid'] for r in rs):3d}")
     fs = flags._get()
     if fs:
         fs.close()  # send every buffered event before exiting

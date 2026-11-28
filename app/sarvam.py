@@ -83,14 +83,19 @@ def chat(system: str, user: str, max_tokens: int = 1500, temperature: float = 0.
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()  # strip reasoning, if any
 
 
-EXTRACT_SYS = """Extract fields from a festive-season stall owner's message (any Indian language).
-Return ONLY JSON: {"daily_sales_inr": int|null, "mela": "commercial-street"|"malleshwaram"|"jayanagar"|null,
-"business": str|null, "wants_cover": bool}. Typical daily sales in rupees; "8 hazaar" = 8000."""
+def _extract_sys() -> str:
+    from . import engine
+    opts = "; ".join(f'{k} = {b["label"]}, places: ' + ", ".join(f"{pk} ({pl['name']})" for pk, pl in b["places"].items())
+                     for k, b in engine.BUSINESSES.items())
+    return ("Extract fields from a message by a small business owner or farmer in India (any Indian language). "
+            'Return ONLY JSON: {"business": key|null, "place": key|null, "amount_inr": int|null}. '
+            f"Businesses and their place keys: {opts}. amount_inr is sales on a good day/evening, or for a farmer "
+            'the harvest value, in rupees ("8 hazaar" = 8000, "2 lakh" = 200000). Use null for anything not said.')
 
 
 def extract(text: str) -> dict:
     try:
-        raw = chat(EXTRACT_SYS, text)
+        raw = chat(_extract_sys(), text)
         m = re.search(r"\{.*\}", raw, re.S)
         return json.loads(m.group(0)) if m else {}
     except Exception as e:
@@ -98,7 +103,7 @@ def extract(text: str) -> dict:
         return {}
 
 
-TRANSLATE_SYS = """Translate this message for a festive stall owner into {lang}. Translate faithfully:
+TRANSLATE_SYS = """Translate this message for a small business owner or farmer into {lang}. Translate faithfully:
 keep the same sentences, order, tone and framing, and every number and rupee amount exactly as given.
 Do not add, remove, summarise or explain anything. Plain text, no markdown. Output only the translation."""
 

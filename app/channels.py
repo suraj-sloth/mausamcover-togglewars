@@ -150,8 +150,14 @@ def send_telegram(chat_id: str, body: str, media_url: str | None = None,
     else:
         data = {"chat_id": chat_id, "text": body[:4000], "disable_web_page_preview": "true"}
         if buttons:
-            data["reply_markup"] = json.dumps({"inline_keyboard": [[{"text": t, "callback_data": d}
-                                                                    for t, d in buttons]]})
+            keys = [{"text": t, "callback_data": d} for t, d in buttons]
+            if len(keys) <= 2:
+                rows = [keys]
+            elif all(len(t) <= 10 for t, _ in buttons):
+                rows = [keys[i:i + 3] for i in range(0, len(keys), 3)]
+            else:
+                rows = [[k] for k in keys]
+            data["reply_markup"] = json.dumps({"inline_keyboard": rows})
         r = httpx.post(f"{TG}/bot{config.TELEGRAM_BOT_TOKEN}/sendMessage", timeout=20, data=data)
     if not r.is_success:
         log.warning("telegram send failed %s %s", r.status_code, r.text[:200])

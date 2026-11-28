@@ -7,24 +7,30 @@
 
 ## The problem
 
-A Diwali-mela stall owner can earn a big share of their year in one festive week, and one heavy evening downpour
-can wipe it out. Parametric rain cover pays out automatically when a weather trigger fires, so it fits them well.
-But it is usually sold the way insurers think: *trigger ≥ 15 mm, window 16:00–22:00, premium ₹5,430*. Most
-first-time buyers at a mela don't think in millimetres of rain. If the offer doesn't land, people who need the
-cover don't take it.
+People in informal work can lose a big part of their income to one heavy downpour on the wrong day:
+- a **Diwali-mela stall owner** earns much of their year in one festive week, and one rainy evening empties the street;
+- a **street-food vendor** lives on weekend nights, and monsoon rain sends everyone home;
+- a **farmer at harvest** can watch a season's work rot in the field after one unseasonal storm.
+
+Parametric rain cover fits them well: it pays automatically when a weather trigger fires, with no claim form or
+field survey. But it is usually sold the way insurers think: *trigger ≥ 15 mm, window 16:00–22:00, premium ₹5,430*.
+Most first-time buyers don't think in millimetres of rain. If the offer doesn't land, people who need the cover
+don't take it.
 
 ## The experiment
 
 | | |
 |---|---|
-| **Hypothesis** | Stall owners shown the **same offer told as the evening they fear** ("Diwali Saturday, 7 PM, the sky opens, the street empties…") accept cover more often than those shown the **policy terms**, without asking for clarification more often. |
-| **Flag** | `quote_style`, a multivariate flag. `control` = policy terms; variant key `story` = bad-evening story. 50/50 split, 100% of identities enrolled. |
+| **Hypothesis** | People shown the **same offer told as the bad day they already fear** ("Diwali Saturday, 7 PM, the sky opens…", "the rain comes down at 8 and nobody stops to eat", "an unseasonal storm hits just as picking starts") accept cover more often than people shown the **policy terms**, without asking for clarification more often. |
+| **Who** | Three business types, each with its own covered period, rain window and trigger: festive mela stall (7 evenings), street food / weekend market (8 nights), farmer at harvest (14 days). Business type is a Flagsmith **trait**, so results can be split by it. |
+| **Flag** | `quote_style`, a multivariate flag. `control` = policy terms; variant key `story` = bad-day story. 50/50 split, 100% of identities enrolled. |
 | **Fair test** | Both arms get the **same price, the same cover and the same numbers**, on the same page layout with the same button. Only the wording changes ([app/quotes.py](app/quotes.py)). Translations (Kannada/Hindi via Sarvam) are prompted to stay faithful, so they can't blur the arms. |
 | **Exposure** | Recorded when the quote is **actually shown** (web page render or Telegram message sent), not when flags are fetched. |
-| **Primary metric** | `quote_accepted`: the owner taps **Cover me**. It fires early in the visit, which suits a 4-day test. |
-| **Secondary** | `premium_paid`: completes the test UPI payment (value = premium in ₹). |
-| **Guardrail** | `asked_clarification`: taps **What does this mean?** We want this to go *down*. A story that confuses people isn't a win. |
+| **Primary metric** | `quote_accepted`: the person taps **Cover me**. It fires early in the visit, which suits a short test. |
+| **Secondary** | `premium_paid`: completes the Razorpay test-mode UPI payment (value = premium in ₹). |
+| **Guardrail** | `asked_clarification`: taps **What does this mean?** We want this to go *down*. A story that confuses people isn't a win. Counted once per quote. |
 | **Identity** | One per person, shared by flags, exposures and conversions: `web-<cookie>`, or `te-<sha256(chat id)>` on Telegram. Raw phone numbers and chat ids never reach Flagsmith. |
+| **Experiments** | **v2 (id 1810)** is the experiment reported below: all three business types. The first one (id 622, festive stalls only) was used to test the event plumbing with 20 synthetic visitors and was completed serving `control`. |
 
 ### Results
 
@@ -33,16 +39,19 @@ each metric, real and simulated traffic shown separately._
 
 ## How Flagsmith is used
 
-1. **Experimentation (the core):** the `quote_style` flag serves the arm. The Python SDK, with `enable_events=True`,
+1. **Experimentation (the core):** the `quote_style` flag serves the arm, per identity, with traits `business`
+   and `place`. The Python SDK, with `enable_events=True`,
    sends `$flag_exposure` at display time and the three conversion events. Flagsmith's Bayesian engine reports the
    win probability. [scripts/setup_flagsmith.sh](scripts/setup_flagsmith.sh) creates the flag, its keyed variant,
-   the 3 metrics and the experiment with the Flagsmith CLI, so the setup can be reproduced.
-2. **Ship the winner with the same flag:** when the experiment ends, set `quote_style`'s value to the winning arm,
-   with no redeploy.
+   the 3 metrics and the experiment with the Flagsmith CLI, so the setup can be reproduced; `complete` ends it and
+   picks what the flag serves.
+2. **Ship the winner with the same flag:** completing the experiment with the winning variant makes `quote_style`
+   serve it to everyone, with no redeploy.
 3. **Segment rollout:** `basis_gap_cover` (a second layer that pays when the whole mela's sales crash even if the
    rain gauge misses) is on only for the `pilot-mela` segment (trait `mela = commercial-street`). Randomisation is
    per identity, so it is balanced across arms.
-4. **Live pricing config:** `rain_threshold_mm` and `market_loading` are remote-config values read at quote time.
+4. **Live pricing config:** `rain_threshold_mm` (mela trigger) and `market_loading` are remote-config values read at
+   quote time.
 5. **Kill switches:** `voice_intake` and `voice_reply` control Sarvam speech-to-text and text-to-speech.
 
 Code: [app/flags.py](app/flags.py) (evaluate once, `expose()` at display, `track()` for conversions) and
@@ -50,11 +59,13 @@ Code: [app/flags.py](app/flags.py) (evaluate once, `expose()` at display, `track
 
 ## Traffic
 
-- **Real:** the public quote page (`/`) and [@mausamcover_bot](https://t.me/mausamcover_bot), shared with stall
-  owners, friends and communities. On `/ops`, real traffic is shown separately from simulated traffic.
+- **Real:** the public quote page (`/`, three taps: what you do, where, how much) and
+  [@mausamcover_bot](https://t.me/mausamcover_bot) (the same three questions as buttons, or one voice note in
+  Kannada, Hindi or English that Sarvam turns into the answers). On `/ops`, real traffic is shown separately from
+  simulated traffic, overall and per business type.
 - **Simulated panel:** [scripts/simulate_traffic.py](scripts/simulate_traffic.py). Each synthetic visitor is a new
-  Flagsmith identity, so **Flagsmith picks the arm**. The visitor gets a persona (goods sold, schooling, reading
-  language, past insurance experience, cash cushion, rain memories), and Sarvam's chat model, playing that persona,
+  Flagsmith identity, so **Flagsmith picks the arm**. The visitor gets a business type and a persona (what they sell or
+  grow, schooling, reading language, past insurance experience, cash cushion or loans, rain memories), and Sarvam's chat model, playing that persona,
   **reads the exact quote text that arm renders** and decides ACCEPT / ASK / IGNORE, then PAY / LEAVE. Nothing in
   the script knows which arm "should" win. `--mode heuristic` ignores the text completely and only tests the
   event plumbing.
@@ -90,8 +101,9 @@ server runs. Set `PUBLIC_BASE_URL` (e.g. an ngrok URL) so payment links work fro
 ```
 app/quotes.py     the two arms (same numbers, different framing)
 app/flags.py      Flagsmith: evaluate, expose at display, track conversions
-app/main.py       web quote page, Telegram bot, test payments, /ops console
-app/engine.py     pricing (rain cover + basis-gap cover priced by a simulated LMSR market), settlement scenarios
+app/main.py       web quote page, guided Telegram bot, test payments, /ops console (password)
+app/guard.py      rate limits, /ops password, webhook signatures, Sarvam daily budget
+app/engine.py     business types, pricing (rain cover + basis-gap cover priced by a simulated LMSR market), settlement
 app/sarvam.py     speech-to-text, field extraction, faithful translation, text-to-speech
 scripts/          Flagsmith setup (CLI), traffic simulator, integration check
 deploy/           systemd user service + Tailscale Funnel setup for a small Linux box
@@ -108,6 +120,7 @@ The demo is public, so nobody should be able to burn API credits or put fake eve
 
 ## Limits (honest)
 
-- The prices and the sales index are synthetic. A real product needs a licensed insurer and IRDAI review.
+- The prices, trigger frequencies and the sales index are synthetic. A real product needs a licensed insurer and
+  IRDAI review; for farmers it would sit alongside the government crop scheme (PMFBY), not replace it.
 - A simulated panel is not a market. It shows how copy *reads* to varied personas, and the real-traffic numbers are
   reported separately for that reason.

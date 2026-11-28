@@ -38,6 +38,53 @@ MELAS = {
     "jayanagar": {"name": "Jayanagar 4th Block Mela", "lat": 12.9250, "lon": 77.5938},
 }
 
+# Who the cover is for. Same pricing formula for all: payout = payout_pct x the amount the person gives us, paid
+# per "bad" covered day (rain >= trigger in the window), up to max_days; premium = expected bad days x payout x
+# loading. trigger_prob is a synthetic historical frequency for that place and season. The basis-gap layer
+# (pooled sales index) exists only for melas, where the stalls form a pool.
+BUSINESSES = {
+    "mela": {
+        "label": "Festive mela stall", "emoji": "🪔", "blurb": "Cover for the 7 Diwali-week evenings", "places": MELAS,
+        "covered_days": 7, "window": "16:00-22:00", "unit": "evening", "period": "festive week",
+        "rain_threshold_mm": 15.0, "trigger_prob": 0.12, "payout_pct": 0.40, "max_days": 3,
+        "amount_q": "How much do you sell on a good festive evening?",
+        "amount_presets": [3000, 5000, 8000, 12000, 20000], "amount_default": 8000,
+    },
+    "street": {
+        "label": "Street food / weekend market", "emoji": "🍢", "blurb": "Cover for 8 weekend nights this monsoon",
+        "places": {
+            "vv-puram": {"name": "VV Puram Food Street", "lat": 12.9499, "lon": 77.5737},
+            "shivajinagar": {"name": "Shivajinagar evening market", "lat": 12.9857, "lon": 77.6057},
+            "jayanagar-complex": {"name": "Jayanagar Complex food lane", "lat": 12.9295, "lon": 77.5826},
+        },
+        "covered_days": 8, "window": "17:00-23:00", "unit": "night", "period": "monsoon month of weekend nights",
+        "rain_threshold_mm": 12.0, "trigger_prob": 0.13, "payout_pct": 0.40, "max_days": 3,
+        "amount_q": "How much do you sell on a good weekend night?",
+        "amount_presets": [2000, 3500, 5000, 8000, 12000], "amount_default": 4000,
+    },
+    "farm": {
+        "label": "Farmer at harvest", "emoji": "🌾", "blurb": "Cover for the 14 days of harvest",
+        "places": {
+            "kolar": {"name": "Kolar", "crop": "tomatoes", "lat": 13.1362, "lon": 78.1292},
+            "mandya": {"name": "Mandya", "crop": "paddy", "lat": 12.5218, "lon": 76.8951},
+            "chikkaballapur": {"name": "Chikkaballapur", "crop": "grapes", "lat": 13.4355, "lon": 77.7315},
+        },
+        "covered_days": 14, "window": "06:00-18:00", "unit": "day", "period": "harvest fortnight",
+        "rain_threshold_mm": 25.0, "trigger_prob": 0.035, "payout_pct": 0.10, "max_days": 3,
+        "amount_q": "Roughly what is this harvest worth?",
+        "amount_presets": [50000, 100000, 200000, 400000, 800000], "amount_default": 150000,
+    },
+}
+
+
+def business(key: str) -> tuple[str, dict]:
+    return (key, BUSINESSES[key]) if key in BUSINESSES else ("mela", BUSINESSES["mela"])
+
+
+def place(business_key: str, place_key: str) -> tuple[str, dict]:
+    b = business(business_key)[1]
+    return (place_key, b["places"][place_key]) if place_key in b["places"] else next(iter(b["places"].items()))
+
 
 def round_inr(x: float) -> int:
     return int(round(x / 10.0) * 10)
@@ -124,6 +171,10 @@ class Quote:
     layer2_premium: int | None = None
     market_prob_yes: float | None = None
     market_question: str | None = None
+    # who it is for (older stored quotes predate this and are mela quotes)
+    business: str = "mela"
+    unit: str = "evening"
+    crop: str | None = None
 
     @property
     def total_premium(self) -> int:
@@ -140,22 +191,27 @@ class Quote:
         return "0x" + hashlib.sha3_256(blob).hexdigest()
 
 
-def make_quote(daily_sales: int, mela_key: str, layer2_enabled: bool, cfg: dict | None = None) -> Quote:
+def make_quote(daily_sales: int, mela_key: str, layer2_enabled: bool, cfg: dict | None = None,
+               business_key: str = "mela") -> Quote:
+    """daily_sales = the amount the person tells us: sales per good day/evening/night, or harvest value (farm)."""
     c = {**DEFAULTS, **(cfg or {})}
-    mela_key = mela_key if mela_key in MELAS else "commercial-street"
-    mela = MELAS[mela_key]
+    bkey, b = business(business_key)
+    mela_key, pl = place(bkey, mela_key)
+    # Remote config from Flagsmith (rain_threshold_mm) tunes the mela trigger; other businesses use their own.
+    threshold = float(c["rain_threshold_mm"]) if bkey == "mela" else b["rain_threshold_mm"]
 
-    l1_payout = round_inr(daily_sales * c["layer1_payout_pct"])
-    l1_cap = l1_payout * int(c["layer1_max_days"])
-    expected_trigger_days = min(c["layer1_trigger_prob"] * c["covered_days"], c["layer1_max_days"])
+    l1_payout = round_inr(daily_sales * b["payout_pct"])
+    l1_cap = l1_payout * int(b["max_days"])
+    expected_trigger_days = min(b["trigger_prob"] * b["covered_days"], b["max_days"])
     l1_premium = round_inr(expected_trigger_days * l1_payout * c["layer1_loading"])
+    layer2_enabled = layer2_enabled and bkey == "mela"
 
     q = Quote(
-        mela_key=mela_key, mela_name=mela["name"], lat=mela["lat"], lon=mela["lon"],
-        daily_sales=int(daily_sales), covered_days=int(c["covered_days"]), window=c["window"],
-        rain_threshold_mm=float(c["rain_threshold_mm"]),
+        mela_key=mela_key, mela_name=pl["name"], lat=pl["lat"], lon=pl["lon"],
+        daily_sales=int(daily_sales), covered_days=int(b["covered_days"]), window=b["window"],
+        rain_threshold_mm=threshold,
         layer1_payout_per_day=l1_payout, layer1_cap=l1_cap, layer1_premium=l1_premium,
-        layer2_offered=layer2_enabled,
+        layer2_offered=layer2_enabled, business=bkey, unit=b["unit"], crop=pl.get("crop"),
     )
     if layer2_enabled:
         mkt = build_market(mela_key, float(c["lmsr_liquidity_b"]))
@@ -173,11 +229,11 @@ def make_quote(daily_sales: int, mela_key: str, layer2_enabled: bool, cfg: dict 
 # Each scenario = one covered evening. Rain is total mm in the window; the
 # pooled index is generated from 20 synthetic stalls around a target drop.
 SCENARIOS = {
-    "A": {"label": "Heavy rain evening", "rain_mm": 32.0, "rain_note": "steady rain 4-10 PM",
+    "A": {"label": "Heavy rain evening", "rain_mm": 32.0, "rain_note": "steady rain through the window",
           "target_drop": 0.45},
     "B": {"label": "Evening burst (basis risk)", "rain_mm": 9.0,
-          "rain_note": "short intense burst 6-8 PM, peak shopping hours", "target_drop": 0.38},
-    "C": {"label": "Rain, crowds came anyway", "rain_mm": 18.0, "rain_note": "light rain spread over evening",
+          "rain_note": "short intense burst at peak hours", "target_drop": 0.38},
+    "C": {"label": "Rain, crowds came anyway", "rain_mm": 18.0, "rain_note": "light rain spread over the window",
           "target_drop": 0.05},
 }
 
@@ -222,8 +278,10 @@ def settle(q: Quote, scenario_key: str) -> Settlement:
     parts = [
         f"Rain {rain:.0f} mm in {q.window} ({s['rain_note']}); trigger is {q.rain_threshold_mm:.0f} mm, "
         f"so rain cover {'PAYS' if l1 else 'does not pay'}.",
-        f"Pooled mela sales fell {idx['index_drop'] * 100:.0f}% (threshold 30%).",
     ]
+    if q.business != "mela":  # no pooled index outside melas
+        return Settlement(scenario_key, rain, 0.0, l1, l1_paid, False, 0, " ".join(parts))
+    parts.append(f"Pooled mela sales fell {idx['index_drop'] * 100:.0f}% (threshold 30%).")
     if q.layer2_offered:
         parts.append(f"Basis-gap cover {'PAYS' if l2 else 'does not pay'}.")
     if not l1 and idx["index_drop"] >= DEFAULTS["layer2_drop_threshold"]:

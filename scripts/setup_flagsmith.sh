@@ -5,6 +5,7 @@
 #   ./scripts/setup_flagsmith.sh            # creates flags, metrics and the experiment (does not start it)
 #   ./scripts/setup_flagsmith.sh start <experiment id>
 #   ./scripts/setup_flagsmith.sh results <experiment id>
+#   ./scripts/setup_flagsmith.sh complete <experiment id> control|variant|disable   # end it, choose what to serve
 # Requires the environment to have a warehouse connected (Flagsmith Cloud: managed warehouse).
 set -euo pipefail
 ENV_KEY=$(flagsmith config --json | jq -r '.environment.value // .environment // empty')
@@ -30,12 +31,16 @@ create)
   # 3. Metrics (event names must match the code exactly)
   mk() { echo "{\"name\":\"$1\",\"aggregation\":\"occurrence\",\"direction\":\"$2\",\"definition\":{\"version\":1,\"event\":\"$1\"}}" \
          | api "api/v1/environments/$ENV_KEY/experiment-metrics/" -X POST --input - | jq -r '.id'; }
-  M_ACCEPT=$(mk quote_accepted up); M_PAID=$(mk premium_paid up); M_ASK=$(mk asked_clarification down)
+  # Reuse a metric if it already exists (a second experiment on the same flag shares them).
+  metric() { id=$(api "api/v1/environments/$ENV_KEY/experiment-metrics/" | jq -r --arg n "$1" '(.results // .)[] | select(.name==$n) | .id' | head -1)
+             [ -n "$id" ] && echo "$id" || mk "$1" "$2"; }
+  M_ACCEPT=$(metric quote_accepted up); M_PAID=$(metric premium_paid up); M_ASK=$(metric asked_clarification down)
 
-  # 4. Experiment: 100% of identities enrolled, 50/50 split. Not started yet.
+  # 4. Experiment: 100% of identities enrolled, 50/50 split. Not started yet. (Only one experiment per flag can
+  #    run at a time: complete the previous one first.)
   cat <<JSON | api "api/v1/environments/$ENV_KEY/experiments/" -X POST --input - | jq '{id, name, status}'
-{"feature": $FLAG_ID, "name": "Quote framing: story vs policy terms",
- "hypothesis": "Stall owners who see the same offer as a bad-evening story accept cover more often than those who see policy terms (trigger mm, window, premium), without asking for clarification more often.",
+{"feature": $FLAG_ID, "name": "v2 · Quote framing: bad-day story vs policy terms (mela, street food, farm)",
+ "hypothesis": "People in informal work (festive mela stall owners, street-food vendors, farmers at harvest) who see the same rain-cover offer told as the bad day they already fear accept it more often than those shown the policy terms (trigger mm, window, payout, premium), without asking for clarification more often. Same price, cover and numbers in both arms; business type is an identity trait.",
  "metrics": [{"metric": $M_ACCEPT, "expected_direction": "increase"},
              {"metric": $M_PAID, "expected_direction": "increase"},
              {"metric": $M_ASK, "expected_direction": "decrease"}],
@@ -47,4 +52,6 @@ JSON
 start)   api "api/v1/environments/$ENV_KEY/experiments/$2/start/" -X POST | jq '{id, status}' ;;
 results) api "api/v1/environments/$ENV_KEY/experiments/$2/results/refresh/" -X POST >/dev/null || true
          api "api/v1/environments/$ENV_KEY/experiments/$2/results/" ;;
+complete) echo "{\"rollout_decision\":\"$3\"}" | api "api/v1/environments/$ENV_KEY/experiments/$2/complete/" -X POST --input - \
+           | jq '{id, status, rollout_decision}' ;;
 esac

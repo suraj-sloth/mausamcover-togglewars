@@ -14,7 +14,7 @@
     {% elif p.status in ('quoted', 'accepted') %}
       {% if p.pay_link %}<a class="btn" href="{{ p.pay_link }}">Pay with UPI (Razorpay test)</a>{% endif %}
     {% else %}
-      <p class="note"><b>Paid (test). Your cover is {{ p.status }}.</b> We'll watch the rain at your mela every evening, 4 to 10 PM.</p>
+      <p class="note"><b>Paid (test). Your cover is {{ p.status }}.</b> We'll watch the rain at {{ p.quote.mela_name }} every covered {{ p.quote.unit or 'evening' }}, {{ p.quote.window }} IST.</p>
     {% endif %}
   </div>
   {% else %}<p>Quote not found.</p>{% endif %}

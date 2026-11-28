@@ -1,8 +1,8 @@
 <div class="grid">
   <section class="card wide">
-    <h2>Experiment · quote_style · does a bad-evening story sell more cover than policy terms?</h2>
+    <h2>Experiment · quote_style · does a bad-day story sell more rain cover than policy terms?</h2>
     <div class="arms">
-      {% for arm, label in [('control', 'control · policy terms'), ('story', 'story · bad-evening story')] %}
+      {% for arm, label in [('control', 'control · policy terms'), ('story', 'story · bad-day story')] %}
       {% set t = tally[arm] %}
       <div class="arm">
         <div class="muted small">{{ label }}</div>
@@ -15,6 +15,17 @@
       </div>
       {% endfor %}
     </div>
+    {% if tally.by_business %}
+    <table style="margin-top:12px">
+      <tr><th>By business</th><th class="num">control: accepted / shown</th><th class="num">story: accepted / shown</th></tr>
+      {% for b, arms in tally.by_business.items() %}
+      <tr><td>{{ business_labels.get(b, b) }}</td>
+        {% for arm in ('control', 'story') %}{% set t = arms[arm] %}
+        <td class="num">{{ t.accepted }} / {{ t.shown }}{% if t.accept_rate is not none %} <span class="muted">({{ '%.0f%%' % (t.accept_rate * 100) }})</span>{% endif %}</td>
+        {% endfor %}</tr>
+      {% endfor %}
+    </table>
+    {% endif %}
     <p class="small muted" style="margin:10px 0 0">
       Local mirror, one row per person (first version they saw).
       {% if include_sim %}Includes simulated traffic · <a href="/ops?sim=0">real traffic only</a>
@@ -34,6 +45,7 @@
     <h2 style="margin-top:16px">Integrations</h2>
     <table>{% for name, on in integrations.items() %}
       <tr><td>{{ name }}</td><td class="{{ 'ok' if on else 'warn' }}">{{ 'connected' if on else 'not configured' }}</td></tr>{% endfor %}
+      <tr><td class="muted">Sarvam calls today</td><td class="muted">{{ sarvam_used }} / {{ sarvam_cap }}</td></tr>
     </table>
   </section>
 
@@ -55,10 +67,10 @@
   <section class="card wide">
     <h2>Real quotes (web + Telegram)</h2>
     <table>
-      <tr><th>Quote</th><th>Channel</th><th>Version</th><th class="num">Sales/day</th><th class="num">Premium</th><th>Status</th><th></th></tr>
+      <tr><th>Quote</th><th>Channel</th><th>Business</th><th>Version</th><th class="num">Amount</th><th class="num">Premium</th><th>Status</th><th></th></tr>
       {% for p in policies %}
       <tr>
-        <td>{{ p.id }}</td><td>{{ p.channel }}</td>
+        <td>{{ p.id }}</td><td>{{ p.channel }}</td><td>{{ business_labels.get(p.quote.business or 'mela', '') }}</td>
         <td>{{ p.style }}{% if not p.in_experiment %} <span class="muted small">(not enrolled)</span>{% endif %}</td>
         <td class="num">{{ inr(p.quote.daily_sales) }}</td><td class="num">{{ inr(p.quote.total_premium) }}</td>
         <td>{{ p.status }}</td>
@@ -70,7 +82,7 @@
           {% endif %}
         </td>
       </tr>
-      {% else %}<tr><td colspan="7" class="muted">No real quotes yet.</td></tr>{% endfor %}
+      {% else %}<tr><td colspan="8" class="muted">No real quotes yet.</td></tr>{% endfor %}
     </table>
   </section>
 </div>

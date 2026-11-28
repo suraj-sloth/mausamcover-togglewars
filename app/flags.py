@@ -64,9 +64,10 @@ class Evaluation:
                 "source": self.source}
 
 
-def evaluate(identity: str, mela: str) -> Evaluation:
-    """One Flagsmith call per request. Does NOT record an exposure (see expose())."""
-    traits = {"mela": mela}
+def evaluate(identity: str, place: str, business: str = "mela") -> Evaluation:
+    """One Flagsmith call per request. Does NOT record an exposure (see expose()).
+    Traits: business (mela / street / farm) and place; melas also send `mela`, which the pilot-mela segment uses."""
+    traits = {"business": business, "place": place, **({"mela": place} if business == "mela" else {})}
     fs = _get()
     if fs is None:
         return Evaluation(identity, dict(FALLBACK), {}, source="fallback (no FLAGSMITH_ENV_KEY)", traits=traits)
