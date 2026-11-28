@@ -12,7 +12,8 @@
   .opt .emo { font-size:26px; line-height:1 }
   .opt b { display:block } .opt span.small { color:var(--muted) }
   .chip { position:relative; padding:10px 14px; border:1.5px solid var(--line); border-radius:999px; cursor:pointer;
-          background:var(--bg); font-size:15px }
+          background:var(--bg); color:var(--fg); font:inherit; font-size:15px }
+  .chip.preset:active { border-color:var(--accent); background:var(--soft) }
   .opt:has(input:checked), .chip:has(input:checked) { border-color:var(--accent); background:var(--soft) }
   .opt:has(input:focus-visible), .chip:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px }
   .hidden { display:none !important }

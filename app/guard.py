@@ -37,6 +37,16 @@ def allow(key: str, limit: int, window_s: int) -> bool:
         return True
 
 
+def recent(key: str, window_s: int) -> int:
+    """How many hits `key` had in the last `window_s` seconds (without adding one)."""
+    now = time.monotonic()
+    with _lock:
+        q = _hits[key]
+        while q and now - q[0] > window_s:
+            q.popleft()
+        return len(q)
+
+
 def client_ip(request: Request) -> str:
     # Tailscale Funnel proxies from 127.0.0.1 and sets X-Forwarded-For; uvicorn --proxy-headers applies it.
     return request.client.host if request.client else "unknown"
@@ -73,12 +83,16 @@ def sarvam_used() -> int:
 _basic = HTTPBasic(realm="MausamCover ops")
 
 
-def require_ops(creds: HTTPBasicCredentials = Depends(_basic)):
+def require_ops(request: Request, creds: HTTPBasicCredentials = Depends(_basic)):
     if not config.OPS_PASSWORD:
         raise HTTPException(503, "Set OPS_PASSWORD in .env to use /ops.")
+    key = f"opsfail:{client_ip(request)}"
+    if recent(key, 600) >= 10:  # 10 wrong passwords in 10 minutes -> locked out until they age out
+        raise HTTPException(429, "Too many wrong passwords. Try again in 10 minutes.")
     ok = secrets.compare_digest(creds.username.encode(), b"ops") and \
         secrets.compare_digest(creds.password.encode(), config.OPS_PASSWORD.encode())
     if not ok:
+        allow(key, 1_000_000, 600)  # record the failure
         raise HTTPException(401, "Wrong password", headers={"WWW-Authenticate": 'Basic realm="MausamCover ops"'})
 
 
