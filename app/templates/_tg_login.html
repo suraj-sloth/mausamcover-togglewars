@@ -4,7 +4,7 @@
 {% else %}
   <div class="tglogin">
     <script async src="https://telegram.org/js/telegram-widget.js?22" data-telegram-login="{{ tg_bot }}"
-            data-size="{{ tg_size or 'medium' }}" data-radius="10" data-auth-url="{{ tg_auth_url }}"></script>
+            data-size="{{ tg_size or 'medium' }}" data-radius="12" data-userpic="false" data-auth-url="{{ tg_auth_url }}"></script>
     <noscript><a href="https://t.me/{{ tg_bot }}">Log in with Telegram</a> needs JavaScript.</noscript>
   </div>
 {% endif %}
