@@ -1,6 +1,6 @@
 # MausamCover: does a story sell rain cover better than policy terms?
 
-**Try it:** [web quote page](#run-it) · Telegram bot [@mausamcover_bot](https://t.me/mausamcover_bot)
+**Try it:** [sloththin2.tail787363.ts.net](https://sloththin2.tail787363.ts.net) (quote page) · Telegram bot [@mausamcover_bot](https://t.me/mausamcover_bot)
 **Toggle Wars, Track 01: Test Something Real.** One A/B test, run with Flagsmith Experimentation.
 
 > **Hackathon simulation.** Not insurance and not a licensed product. Payments use Razorpay **test mode**, and no real money moves.
@@ -79,6 +79,9 @@ uv run python scripts/simulate_traffic.py --n 200      # synthetic panel
 uv run python scripts/check_integrations.py            # checks every key, prints no secrets
 ```
 
+**Hosting:** the live demo runs on a 2 GB RAM / 8 GB eMMC x86 thin client (Debian 12, about 80 MB of RAM in use) as a
+systemd user service, published over HTTPS with Tailscale Funnel. See [deploy/install.sh](deploy/install.sh).
+
 Telegram works by long polling, so no webhook is needed. Set `TELEGRAM_BOT_TOKEN` and the bot is live while the
 server runs. Set `PUBLIC_BASE_URL` (e.g. an ngrok URL) so payment links work from a phone.
 
@@ -91,6 +94,7 @@ app/main.py       web quote page, Telegram bot, test payments, /ops console
 app/engine.py     pricing (rain cover + basis-gap cover priced by a simulated LMSR market), settlement scenarios
 app/sarvam.py     speech-to-text, field extraction, faithful translation, text-to-speech
 scripts/          Flagsmith setup (CLI), traffic simulator, integration check
+deploy/           systemd user service + Tailscale Funnel setup for a small Linux box
 ```
 
 ## Limits (honest)

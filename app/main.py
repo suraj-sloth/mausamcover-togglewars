@@ -24,6 +24,21 @@ from fastapi.templating import Jinja2Templates
 from . import channels, config, db, engine, flags, quotes, sarvam
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # its INFO lines include Telegram URLs, which carry the bot token
+
+
+class _RedactTokens(logging.Filter):
+    """Telegram API URLs embed the bot token (…/bot<id>:<secret>/…); keep it out of logs and error messages."""
+    _re = re.compile(r"bot\d+:[A-Za-z0-9_-]+")
+
+    def filter(self, record):
+        record.msg = self._re.sub("bot<redacted>", record.getMessage())
+        record.args = ()
+        return True
+
+
+for _h in logging.getLogger().handlers:
+    _h.addFilter(_RedactTokens())
 log = logging.getLogger("app")
 
 app = FastAPI(title="MausamCover (simulation)")
