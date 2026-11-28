@@ -30,7 +30,7 @@
   </div>
 
   {% if ok %}<p class="note ok" role="status">✓ {{ request.query_params.get('msg', 'Done') }} ·
-    <a href="{{ tx_url(ok) }}" target="_blank" rel="noopener">view transaction on Basescan</a></p>{% endif %}
+    <a href="{{ tx_url(ok) }}" target="_blank" rel="noopener">view transaction on {{ chain.explorer }}</a></p>{% endif %}
   {% if err %}<p class="note" role="alert">{{ err }}</p>{% endif %}
 
   <div class="grid2">
@@ -60,7 +60,7 @@
         <div class="amts">{% for n in [10, 50, 100, 250] %}<button type="button" data-n="{{ n }}">{{ n }}</button>{% endfor %}</div>
         <div class="est" id="est" aria-live="polite"></div>
         <button class="btn" type="submit" id="go">Buy</button>
-        <p class="small muted" style="margin:8px 0 0">Each winning share pays 1 credit. The trade is sent to Base Sepolia and takes a few seconds.</p>
+        <p class="small muted" style="margin:8px 0 0">Each winning share pays 1 credit. The trade is sent to {{ chain.name }} and takes a few seconds.</p>
       </form>
       {% else %}<p class="muted" style="margin:0">Trading has closed{% if m.outcome == 'open' %}; the market resolves once the rainfall data is in{% endif %}.</p>{% endif %}
 
@@ -112,7 +112,7 @@
   amt.addEventListener('input', soon);
   f.querySelectorAll('input[name=side]').forEach(r => r.addEventListener('change', update));
   f.querySelectorAll('.amts button').forEach(b => b.addEventListener('click', () => { amt.value = b.dataset.n; update(); }));
-  f.addEventListener('submit', () => { go.disabled = true; go.textContent = 'Confirming on Base Sepolia…'; });
+  f.addEventListener('submit', () => { go.disabled = true; go.textContent = 'Confirming on {{ chain.name }}…'; });
   update();
 </script>
 {% endif %}

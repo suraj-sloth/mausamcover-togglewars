@@ -43,6 +43,10 @@ CHAIN_RPC_URL = env("CHAIN_RPC_URL", "https://sepolia.base.org")
 CHAIN_PRIVATE_KEY = env("CHAIN_PRIVATE_KEY")
 CHAIN_NETWORK = env("CHAIN_NETWORK", "base-sepolia")
 CHAIN_EXPLORER = env("CHAIN_EXPLORER", "https://sepolia.basescan.org").rstrip("/")
+CHAIN_NAME = env("CHAIN_NAME", "Base Sepolia")              # shown on the pages
+CHAIN_EXPLORER_NAME = env("CHAIN_EXPLORER_NAME", "Basescan")
+# HyperEVM testnet instead: CHAIN_RPC_URL=https://rpc.hyperliquid-testnet.xyz/evm CHAIN_NETWORK=hyperevm-testnet
+#   CHAIN_NAME="HyperEVM testnet" CHAIN_EXPLORER=https://testnet.purrsec.com CHAIN_EXPLORER_NAME=Purrsec
 MARKET_TRADES_PER_DAY = int(env("MARKET_TRADES_PER_DAY", "3000"))  # gas budget guard
 
 # Abuse protection

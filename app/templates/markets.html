@@ -8,7 +8,7 @@
     <div><a href="/portfolio">Portfolio</a>{% if acct %} <span class="bal">· {{ '{:,.0f}'.format(acct.credits) }} credits</span>{% endif %}</div>
   </div>
   <p class="playmoney"><b>Play money on a testnet.</b> Everyone gets 1,000 free credits. They have no value, can't be
-    bought or withdrawn, and this is not betting or investing. Every trade is a real Base Sepolia transaction you can check.</p>
+    bought or withdrawn, and this is not betting or investing. Every trade is a real {{ chain.name }} transaction you can check.</p>
 
   <div class="card">
     {% for m in markets %}
@@ -34,6 +34,6 @@
   </div>
   <p class="small muted" style="margin-top:16px">Markets resolve from Open-Meteo recorded rainfall. Their starting prices
     are the rain odds MausamCover's quotes assume, so trading tests the insurer's assumption.
-    <a href="{{ contract_url }}" target="_blank" rel="noopener">Contract on Basescan</a> · <a href="/">Get rain cover</a></p>
+    <a href="{{ contract_url }}" target="_blank" rel="noopener">Contract on {{ chain.explorer }}</a> · <a href="/">Get rain cover</a></p>
 </div>
 {% endblock %}

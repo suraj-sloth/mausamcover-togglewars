@@ -46,6 +46,7 @@ config.MEDIA_DIR.mkdir(exist_ok=True)
 app.mount("/media", StaticFiles(directory=config.MEDIA_DIR), name="media")
 templates = Jinja2Templates(directory=str(config.ROOT / "app" / "templates"))
 templates.env.globals["inr"] = quotes.inr
+templates.env.globals["chain"] = {"name": config.CHAIN_NAME, "explorer": config.CHAIN_EXPLORER_NAME}
 templates.env.filters["ist"] = lambda ts: time.strftime(
     "%a %-d %b, %-I:%M %p IST", time.gmtime(int(ts) + 19800))
 db.init()
