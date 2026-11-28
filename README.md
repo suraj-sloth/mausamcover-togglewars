@@ -78,6 +78,33 @@ Code: [app/flags.py](app/flags.py) (evaluate once, `expose()` at display, `track
   price on the insurer's assumption.
 - **Flagsmith:** `prediction_market` is an environment-level kill switch for the whole section.
 
+### How the insurance and the markets fit together (design; not wired up yet)
+
+The vendor only ever sees insurance: a quote, **Cover me**, a small UPI/card payment, and an automatic payout if
+it rains. The market sits behind the insurer:
+
+1. **Premiums go to the insurer** and back the cover it sold. Claims are paid from its reserves.
+2. **The insurer hedges with its own money:** having sold, say, ₹5 lakh of cover for one Saturday evening at one
+   mela, it buys YES on that evening's contract. If it rains, the market payout refills the reserves that paid
+   the claims. Weather traders take the other side and provide liquidity.
+3. **Payouts don't depend on a liquidity provider:** every YES/NO pair is backed by credits locked when it is
+   traded, so winning shares are always covered.
+
+**Standard contracts** connect the two. Each contract is one standard unit, so many policies share it:
+
+| Part | Standard |
+|---|---|
+| Place | a ~10 km grid cell (0.1° latitude/longitude) around the policy's coordinates |
+| Time | one covered day/evening, with the business type's fixed window (evening 4–10 PM, night 5–11 PM, day 6 AM–6 PM) |
+| Threshold | the policy's trigger level (10 / 15 / 25 mm) |
+
+Contract key = `cell + date + window + threshold`. A 7-evening mela policy maps to 7 daily contracts; a farmer's
+14 harvest days map to 14. When a policy is **paid**, it attaches to each matching contract (creating it, at the
+insurer's odds, once paid exposure passes a minimum), and its payout adds to that contract's **insured exposure**,
+which sizes the insurer's hedge. The same key maps to the closest listed market on a venue like Kalshi, with the
+leftover basis risk shown openly. Today the quotes and the markets are separate: markets are opened from a fixed
+list and start at the quote engine's rain odds.
+
 ```sh
 uv run python scripts/markets.py balance   # operator wallet (fund it from a Base Sepolia faucet)
 uv run python scripts/markets.py deploy    # deploy, writes contracts/deployments.json
