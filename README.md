@@ -58,11 +58,18 @@ By business type (local `/ops` mirror, accepted / shown):
   zero, and payment shows no clear difference. By our own bar (95%), we would **not ship on acceptance alone yet**.
 - The story helped most for mela stalls and barely moved street-food vendors.
 
+**Decision: the experiment keeps running.** The guardrail is decisive and acceptance leans towards the story, but
+the primary metric is below 95% and the evidence so far comes from a simulated panel. We keep collecting real traffic
+in v3; when acceptance clears 95% (or real traffic contradicts the panel), completing the experiment with the
+winning variant ships it to everyone through the same `quote_style` flag, with no redeploy
+(`./scripts/setup_flagsmith.sh complete 1826 variant`).
+
 **Caveats:**
 - **This is a simulated panel, not a market.** Each visitor is Sarvam's chat model playing a persona and reading
   the exact text its arm renders (see Traffic). It shows how the copy reads to varied personas; it is not evidence
   of how real people behave.
-- **Real traffic in v3: 0 people so far.** Real quotes are counted separately on `/ops` and will be added here.
+- **Real traffic in v3 so far: 4 quotes, all from recording the demo video** (2 on Telegram, story; 2 on the web,
+  policy terms). They're counted separately on `/ops` and aren't evidence either way.
 - To confirm the acceptance lift with real people at this effect size, we'd need roughly 700 per arm: about a week
   at one mela.
 - Earlier experiments: 622 (event plumbing, 20 synthetic visitors) and 1810 (a panel run where Sarvam rate limits
