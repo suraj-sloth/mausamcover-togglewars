@@ -40,8 +40,9 @@ def _get():
     if _client is None and config.FLAGSMITH_ENV_KEY:
         from flagsmith import Flagsmith
 
+        kw = {"api_url": config.FLAGSMITH_API_URL} if config.FLAGSMITH_API_URL else {}  # self-hosted Flagsmith
         _client = Flagsmith(environment_key=config.FLAGSMITH_ENV_KEY, request_timeout_seconds=5,
-                            enable_events=True)
+                            enable_events=True, **kw)
         atexit.register(_client.close)  # send buffered events on shutdown
     return _client
 

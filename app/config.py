@@ -65,6 +65,8 @@ SARVAM_DAILY_CAP = int(env("SARVAM_DAILY_CAP", "1500"))  # Sarvam API calls per 
 
 # Flagsmith
 FLAGSMITH_ENV_KEY = env("FLAGSMITH_ENV_KEY")
+# Self-hosted Flagsmith: its API, e.g. http://minipc:8000/api/v1/ (empty = Flagsmith Cloud)
+FLAGSMITH_API_URL = env("FLAGSMITH_API_URL")
 
 # Link to the running experiment in the Flagsmith dashboard (shown on /ops)
 FLAGSMITH_EXPERIMENT_URL = env("FLAGSMITH_EXPERIMENT_URL")

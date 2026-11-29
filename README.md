@@ -199,6 +199,19 @@ scripts/          Flagsmith setup (CLI), traffic simulator, integration check, m
 deploy/           systemd user service + Tailscale Funnel setup for a small Linux box
 ```
 
+## Self-hosting Flagsmith
+
+The demo uses Flagsmith Cloud with its managed data warehouse. The app also works with
+[self-hosted Flagsmith](https://docs.flagsmith.com/deployment) (open source, Docker): set `FLAGSMITH_API_URL` in
+`.env` to your instance's API (e.g. `http://minipc:8000/api/v1/`) and use that instance's server-side environment
+key. Flags, segments, remote config and kill switches work as they are. Experimentation on a self-hosted instance
+needs your own warehouse (ClickHouse or Databricks) connected to the environment, and `setup_flagsmith.sh` works
+against it once the CLI points at that instance.
+
+Sizing: Flagsmith + Postgres + ClickHouse wants a few GB of disk and RAM, so it suits a small server (e.g. an i5 mini
+PC with 16 GB), not the 2 GB / 8 GB thin client that runs the app. Over Tailscale, the instance can stay private:
+only the app talks to it.
+
 ## Abuse protection
 
 The demo is public, so nobody should be able to burn API credits or put fake events into the experiment
