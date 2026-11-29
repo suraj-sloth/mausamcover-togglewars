@@ -19,11 +19,14 @@
   .hidden { display:none !important }
   .amount-row { display:flex; gap:8px; align-items:center; margin-top:10px }
   .amount-row span { color:var(--muted) }
+  .toplinks { margin:10px 0 12px; font-size:15px; line-height:1.7 }
 </style>
 {% endblock %}
 {% block body %}
 <div class="wrap">
   <div class="brand">🌧️ MausamCover</div>
+  <p class="toplinks"><b>💬 <a href="https://t.me/mausamcover_bot">Get a quote on Telegram: @mausamcover_bot</a></b>
+    {% if markets_on %}<br><b>🎯 <a href="/markets">Rain markets: trade play money on whether it will rain</a></b>{% endif %}</p>
   <span class="demo">Hackathon demo · not real insurance · test payments only</span>
   <h1>Rain cover that pays when a downpour ruins your day</h1>
   <p class="muted">No claim forms. If heavy rain hits, money comes to you automatically. Get a quote in three taps.</p>
