@@ -14,3 +14,6 @@ wheels/
 media/
 deployments.json
 .DS_Store
+
+# local-only notes (not published)
+demo.md
